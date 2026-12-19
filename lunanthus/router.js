@@ -1,89 +1,178 @@
+/**
+ * @typedef {{
+ *   title?: string | null;
+ *   path: string;
+ *   file: string;
+ *   script?: string;
+ *   style?: string | null;
+ * }} LunanthusRoute
+ */
+
 $(async function () {
     const routes = await import("./routes.js");
     const $app = $("#app");
 
+    /** @type {string | null} */
+    let cachedAppName = null;
+    let currentRenderId = 0;
+
+    /**
+     * Date を YYYYMMDDHHmmss 形式にフォーマットする
+     *
+     * @param {Date} date
+     * @returns {string}
+     */
+    const formatTimestamp = (date) => {
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, "0");
+        const day = String(date.getDate()).padStart(2, "0");
+        const hours = String(date.getHours()).padStart(2, "0");
+        const minutes = String(date.getMinutes()).padStart(2, "0");
+        const seconds = String(date.getSeconds()).padStart(2, "0");
+        return `${year}${month}${day}${hours}${minutes}${seconds}`;
+    };
+
+    /**
+     * Last-Modified を取得する関数
+     *
+     * @param {string} file
+     * @returns {Promise<string>}
+     */
+    const getLastModifiedDate = async (file) => {
+        try {
+            const response = await fetch(file, { method: "HEAD" });
+            const lastModified = response.headers.get("Last-Modified");
+
+            if (lastModified) {
+                return formatTimestamp(new Date(lastModified));
+            }
+        } catch (error) {
+            // エラー時は現在時刻を返す
+        }
+
+        return formatTimestamp(new Date());
+    };
+
+    /**
+     * manifest.json からアプリ名を取得する（初回取得後はキャッシュ）
+     *
+     * @returns {Promise<string>}
+     */
+    const getAppName = async () => {
+        if (cachedAppName !== null) {
+            return cachedAppName;
+        }
+
+        try {
+            const manifest = await fetch("/lunanthus/pwa/manifest.json");
+            const manifestData = await manifest.json();
+            if (typeof manifestData.name === "string") {
+                cachedAppName = manifestData.name;
+                return cachedAppName;
+            }
+        } catch (error) {
+            // 取得失敗時は空文字にフォールバック
+        }
+
+        return "";
+    };
+
+    /**
+     * ページタイトルと履歴エントリのタイトルを更新する
+     *
+     * @param {string | null | undefined} pageTitle
+     * @param {string} appName
+     */
+    const updatePageTitle = (pageTitle, appName) => {
+        if (appName && pageTitle) {
+            document.title = `${pageTitle} - ${appName}`;
+        } else if (pageTitle) {
+            document.title = pageTitle;
+        } else if (appName) {
+            document.title = appName;
+        }
+
+        history.replaceState(history.state, document.title, location.href);
+    };
+
+    /**
+     * スクリプトの動的読み込み（type="module" 対応）
+     *
+     * @param {string | undefined} scriptPath
+     */
+    const updatePageScript = (scriptPath) => {
+        $("script[type='module']").remove();
+
+        if (!scriptPath) {
+            return;
+        }
+
+        const $script = $("<script>").attr({
+            src: `${scriptPath}?t=${Date.now()}`,
+            type: "module",
+            charset: "UTF-8"
+        });
+        $("body").append($script);
+    };
+
+    /**
+     * スタイルシートの動的読み込み（title="Style" で識別）
+     *
+     * @param {string | null | undefined} stylePath
+     */
+    const updatePageStyle = (stylePath) => {
+        $("link[rel='stylesheet'][title='Style']").remove();
+
+        if (stylePath === null) {
+            // 明示的にスタイルシートが無い場合は何もしない
+            return;
+        }
+
+        if (stylePath) {
+            const $style = $("<link>").attr({
+                rel: "stylesheet",
+                href: `${stylePath}?t=${Date.now()}`,
+                type: "text/css",
+                title: "Style"
+            });
+            $("head").append($style);
+        } else {
+            // route.style が無い場合はすべてのstylesheetを削除
+            $("link[rel='stylesheet']").remove();
+        }
+    };
+
     const renderPage = async () => {
+        const renderId = ++currentRenderId;
         window.scrollTo(0, 0);
 
         const path = location.pathname;
+        /** @type {LunanthusRoute | undefined} */
         const route = routes.default.find(r => r.path === path);
+        const appName = await getAppName();
 
-        const manifest = await fetch('/lunanthus/pwa/manifest.json');
-        const manifest_data = await manifest.json();
-
-        if (route) {
-            if (manifest_data.name && route.title) {
-                document.title = `${route.title} - ${manifest_data.name}`;
-            } else if (manifest_data.name) {
-                document.title = manifest_data.name;
-            }
-
-            history.replaceState(history.state, document.title, location.href);
-
-            /**
-             * Last-Modified を取得する関数
-             *
-             * @param {{ file: string }} route
-             */
-            const getLastModifiedDate = async (route) => {
-                try {
-                    const response = await fetch(route.file, { method: 'HEAD' });
-                    const lastModified = response.headers.get('Last-Modified');
-
-                    if (lastModified) {
-                        const date = new Date(lastModified);
-                        return `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}${String(date.getHours()).padStart(2, '0')}${String(date.getMinutes()).padStart(2, '0')}${String(date.getSeconds()).padStart(2, '0')}`;
-                    }
-                } catch (error) {
-                    // エラー時は現在時刻を返す
-                }
-
-                const now = new Date();
-                return `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
-            };
-
-            const lastModifiedDate = await getLastModifiedDate(route);
-
-            // HTMLの取得と挿入
-            const html = await fetch(route.file + `?t=${lastModifiedDate}`).then(res => res.text());
-            $app.html(html);
-
-            // スクリプトの動的読み込み（type="module" 対応）
-            $("script[type='module']").remove();
-
-            if (route.script) {
-                const $script = $("<script>").attr({
-                    src: route.script + `?t=${Date.now()}`,
-                    type: "module",
-                    charset: "UTF-8"
-                });
-                $("body").append($script);
-            }
-
-            // スタイルシートの動的読み込み
-            // title="Style" で識別
-            $("link[rel='stylesheet'][title='Style']").remove();
-
-            if (route.style === null) {
-                // 明示的にスタイルシートが無い場合は何もしない
-            } else if (route.style) {
-                const $style = $("<link>").attr({
-                    rel: "stylesheet",
-                    href: `${route.style}?t=${Date.now()}`,
-                    type: "text/css",
-                    title: "Style"
-                });
-                $("head").append($style);
-            } else {
-                // route.style が無い場合はすべてのstylesheetを削除
-                $("link[rel='stylesheet']").remove();
-            }
-
-        } else {
-            document.title = `404 Not Found - ${manifest_data.name}`;
-            history.replaceState(history.state, document.title, location.href);
-            $app.html("<h1>404<br>Not Found</h1>");
+        if (renderId !== currentRenderId) {
+            return;
         }
+
+        if (!route) {
+            updatePageTitle("404 Not Found", appName);
+            $app.html("<h1>404<br>Not Found</h1>");
+            return;
+        }
+
+        updatePageTitle(route.title, appName);
+
+        const lastModifiedDate = await getLastModifiedDate(route.file);
+        const html = await fetch(`${route.file}?t=${lastModifiedDate}`).then(res => res.text());
+
+        if (renderId !== currentRenderId) {
+            return;
+        }
+
+        $app.html(html);
+        updatePageScript(route.script);
+        updatePageStyle(route.style);
     };
 
     // popstate（ブラウザの戻る・進む）で再描画
@@ -108,3 +197,4 @@ $(async function () {
     // 初回描画
     renderPage();
 });
+
