@@ -10,6 +10,7 @@
     "type-check": "tsc --noEmit",
     "dev": "vite",
     "build": "vite build",
-    "sitemap": "node lunanthus/spa/generate-sitemap.mjs"
+    "sitemap": "node lunanthus/spa/generate-sitemap.mjs",
+    "prerender": "node lunanthus/spa/prerender.mjs"
   }
 }
