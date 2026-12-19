@@ -8,11 +8,37 @@
  * }} LunanthusRoute
  */
 
+const LUNANTHUS_VERSION = "1.5.0";
+
 /** @type {string | null} */
 const currentScriptSrc =
     typeof document !== "undefined" && document.currentScript instanceof HTMLScriptElement
         ? document.currentScript.src
         : null;
+
+/**
+ * Wappalyzer 等がフレームワークとバージョンを検出できるようメタ情報を公開する
+ */
+const exposeLunanthusMetadata = () => {
+    if (typeof window !== "undefined" && !Object.prototype.hasOwnProperty.call(window, "Lunanthus")) {
+        Object.defineProperty(window, "Lunanthus", {
+            value: Object.freeze({
+                name: "Lunanthus",
+                version: LUNANTHUS_VERSION
+            }),
+            enumerable: true
+        });
+    }
+
+    if (typeof document !== "undefined" && document.head && !document.querySelector('meta[name="generator"]')) {
+        const meta = document.createElement("meta");
+        meta.name = "generator";
+        meta.content = `Lunanthus ${LUNANTHUS_VERSION}`;
+        document.head.appendChild(meta);
+    }
+};
+
+exposeLunanthusMetadata();
 
 /**
  * router.js の設置場所を基準に相対パスを解決する（eval 実行環境にも対応）
