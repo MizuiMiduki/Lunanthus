@@ -8,8 +8,38 @@
  * }} LunanthusRoute
  */
 
+/** @type {string | null} */
+const currentScriptSrc =
+    typeof document !== "undefined" && document.currentScript instanceof HTMLScriptElement
+        ? document.currentScript.src
+        : null;
+
+/**
+ * router.js の設置場所を基準に相対パスを解決する（eval 実行環境にも対応）
+ *
+ * @param {string} relativePath
+ * @param {string} fallbackPath
+ * @returns {string}
+ */
+const resolveLunanthusUrl = (relativePath, fallbackPath) => {
+    if (currentScriptSrc) {
+        return new URL(relativePath, currentScriptSrc).href;
+    }
+
+    const scriptElement = Array.from(document.scripts).find(
+        (script) => Boolean(script.src) && /\/router\.js(?:$|[?#])/.test(script.src)
+    );
+    if (scriptElement) {
+        return new URL(relativePath, scriptElement.src).href;
+    }
+
+    return fallbackPath;
+};
+
 $(async function () {
-    const routes = await import("./routes.js");
+    const routesUrl = resolveLunanthusUrl("./routes.js", "/lunanthus/routes.js");
+    /** @type {{ default: LunanthusRoute[] }} */
+    const routes = await import(routesUrl);
     const $app = $("#app");
 
     /** @type {string | null} */
@@ -64,7 +94,8 @@ $(async function () {
         }
 
         try {
-            const manifest = await fetch("/lunanthus/pwa/manifest.json");
+            const manifestUrl = resolveLunanthusUrl("./pwa/manifest.json", "/lunanthus/pwa/manifest.json");
+            const manifest = await fetch(manifestUrl);
             const manifestData = await manifest.json();
             if (typeof manifestData.name === "string") {
                 const appName = manifestData.name;
