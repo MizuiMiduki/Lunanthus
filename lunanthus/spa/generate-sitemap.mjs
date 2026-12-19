@@ -49,34 +49,59 @@ function getLastMod(filePath) {
 const routesModule = await import(pathToFileURL(routesPath).href);
 const routes = Array.isArray(routesModule.default) ? routesModule.default : [];
 
-const urlEntries = routes
-    .filter((route) => route && typeof route.path === "string" && route.path !== "*" && route.sitemap !== false)
-    .map((route) => {
-        const normalizedPath = route.path.replace(/^\/+/, "");
-        const loc = new URL(normalizedPath, baseUrl).href;
-        const lastmod = getLastMod(route.file);
+const targetRoutes = routes.filter(
+    (route) =>
+        route &&
+        typeof route.path === "string" &&
+        route.path !== "*" &&
+        route.sitemap !== false &&
+        route.noindex !== true
+);
 
-        const lines = [
-            "  <url>",
-            `    <loc>${escapeXml(loc)}</loc>`,
-            `    <lastmod>${lastmod}</lastmod>`
-        ];
+const hasAlternates = targetRoutes.some(
+    (route) => route.alternates && typeof route.alternates === "object" && Object.keys(route.alternates).length > 0
+);
 
-        if (typeof route.changefreq === "string" && route.changefreq) {
-            lines.push(`    <changefreq>${escapeXml(route.changefreq)}</changefreq>`);
+const urlEntries = targetRoutes.map((route) => {
+    const normalizedPath = route.path.replace(/^\/+/, "");
+    const loc = new URL(normalizedPath, baseUrl).href;
+    const lastmod = getLastMod(route.file);
+
+    const lines = [
+        "  <url>",
+        `    <loc>${escapeXml(loc)}</loc>`,
+        `    <lastmod>${lastmod}</lastmod>`
+    ];
+
+    if (typeof route.changefreq === "string" && route.changefreq) {
+        lines.push(`    <changefreq>${escapeXml(route.changefreq)}</changefreq>`);
+    }
+
+    if (typeof route.priority === "number" || typeof route.priority === "string") {
+        lines.push(`    <priority>${escapeXml(String(route.priority))}</priority>`);
+    }
+
+    if (route.alternates && typeof route.alternates === "object") {
+        for (const [hreflang, altPath] of Object.entries(route.alternates)) {
+            if (typeof altPath !== "string" || !altPath) {
+                continue;
+            }
+            const altHref = new URL(altPath.replace(/^\/+/, ""), baseUrl).href;
+            lines.push(`    <xhtml:link rel="alternate" hreflang="${escapeXml(hreflang)}" href="${escapeXml(altHref)}" />`);
         }
+    }
 
-        if (typeof route.priority === "number" || typeof route.priority === "string") {
-            lines.push(`    <priority>${escapeXml(String(route.priority))}</priority>`);
-        }
+    lines.push("  </url>");
+    return lines.join("\n");
+});
 
-        lines.push("  </url>");
-        return lines.join("\n");
-    });
+const urlsetOpen = hasAlternates
+    ? '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">'
+    : '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
 
 const xml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    urlsetOpen,
     ...urlEntries,
     "</urlset>",
     ""
