@@ -51,11 +51,14 @@ jobs:
                   failed.append(f"{key} ({pct})")
 
           if failed:
+              print(f"::error::Lighthouse failed categories: {', '.join(failed)}")
               print("\nFailed audits:")
               for audit_id, audit in audits.items():
                   s = audit.get("score")
                   if s is not None and s < 1 and audit.get("scoreDisplayMode") in ("binary", "numeric", "metricSavings"):
-                      print(f"  - [{audit_id}] {audit.get('title')} (score={s})")
+                      msg = f"[{audit_id}] {audit.get('title')} (score={s})"
+                      print(f"  - {msg}")
+                      print(f"::error::{msg}")
               sys.exit(1)
           EOF
 
