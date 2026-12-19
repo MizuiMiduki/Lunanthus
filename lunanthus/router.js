@@ -67,8 +67,9 @@ $(async function () {
             const manifest = await fetch("/lunanthus/pwa/manifest.json");
             const manifestData = await manifest.json();
             if (typeof manifestData.name === "string") {
-                cachedAppName = manifestData.name;
-                return cachedAppName;
+                const appName = manifestData.name;
+                cachedAppName = appName;
+                return appName;
             }
         } catch (error) {
             // 取得失敗時は空文字にフォールバック
