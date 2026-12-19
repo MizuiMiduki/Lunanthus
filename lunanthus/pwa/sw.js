@@ -73,8 +73,10 @@ if (typeof window !== "undefined") {
         try {
             const networkResponse = await fetch(request);
             if (networkResponse.ok) {
-                const cache = await caches.open(CACHE_NAME);
-                await cache.put(request, networkResponse.clone());
+                const responseToCache = networkResponse.clone();
+                event.waitUntil(
+                    caches.open(CACHE_NAME).then((cache) => cache.put(request, responseToCache))
+                );
             }
             return networkResponse;
         } catch (error) {
