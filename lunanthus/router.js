@@ -314,23 +314,43 @@ $(async function () {
     };
 
     /**
-     * スクリプトの動的読み込み（type="module" 対応）
+     * スクリプトの動的読み込み（type="module" 対応・jQuery の同期 XHR を回避）
      *
      * @param {string | undefined} scriptPath
      */
     const updatePageScript = (scriptPath) => {
-        $("script[type='module']").remove();
+        document.querySelectorAll("script[type='module']").forEach((el) => el.remove());
 
         if (!scriptPath) {
             return;
         }
 
-        const $script = $("<script>").attr({
-            src: `${scriptPath}?t=${Date.now()}`,
-            type: "module",
-            charset: "UTF-8"
+        const script = document.createElement("script");
+        script.src = `${scriptPath}?t=${Date.now()}`;
+        script.type = "module";
+        script.charset = "UTF-8";
+        document.body.appendChild(script);
+    };
+
+    /**
+     * HTML を #app に挿入し、埋め込み <script> を同期 XHR なしで実行する
+     *
+     * @param {string} html
+     */
+    const renderHtmlIntoApp = (html) => {
+        const container = $app[0];
+        if (!container) {
+            return;
+        }
+        container.innerHTML = html;
+        container.querySelectorAll("script").forEach((oldScript) => {
+            const newScript = document.createElement("script");
+            for (const attr of Array.from(oldScript.attributes)) {
+                newScript.setAttribute(attr.name, attr.value);
+            }
+            newScript.textContent = oldScript.textContent;
+            oldScript.replaceWith(newScript);
         });
-        $("body").append($script);
     };
 
     /**
@@ -431,7 +451,7 @@ $(async function () {
             updateSeoTags(route, appName, isNotFound, locale);
         }
 
-        $app.html(html);
+        renderHtmlIntoApp(html);
         if (enableI18n && $app[0] && $app[0].querySelector("[data-i18n], [data-i18n-attr]")) {
             const loadedI18n = await getI18nModule();
             if (renderId !== currentRenderId) {
