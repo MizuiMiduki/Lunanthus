@@ -12,7 +12,7 @@ This repository is **Lunanthus**, a lightweight Vanilla JS + jQuery framework an
   - `robots.txt`, `llms.txt`: Crawler and LLM guidance files.
 - **Framework core files** (overwritten when running `bash lunanthus/about/lunanthus_update.sh`):
   - `lunanthus/router.js`
-  - `lunanthus/spa/` (`spa.js`, `i18n.js`, `generate-sitemap.mjs`, `prerender.mjs`, `generate-llms.mjs`)
+  - `lunanthus/spa/` (`spa.js`, `i18n.js`, `generate-sitemap.mjs`, `prerender.mjs`, `generate-llms.mjs`, `indexnow.mjs`)
   - `lunanthus/pwa/sw.js`
   - `lunanthus/about/lunanthus_about.json`
   - Avoid modifying core files when building a site from this template unless intentionally customizing the framework.
@@ -26,7 +26,7 @@ Each route object supports:
 - `description?`: `string | Record<string, string> | null`
 - `script?`: `string` (loaded as `<script type="module">`)
 - `style?`: `string | null` (`null` preserves current styles; omitted removes page stylesheets)
-- `ogImage?`, `canonical?`, `noindex?`, `alternates?`, `jsonLd?`, `changefreq?`, `priority?`, `sitemap?`, `prerender?`
+- `ogImage?`, `canonical?`, `noindex?`, `alternates?`, `jsonLd?`, `changefreq?`, `priority?`, `sitemap?`, `prerender?`, `indexnow?`
 
 ## Commands
 
@@ -34,6 +34,7 @@ Each route object supports:
 - `npm run sitemap -- https://example.com`: Generate `sitemap.xml` from `lunanthus/routes.js`.
 - `npm run llms -- https://example.com`: Generate `llms.txt` from `lunanthus/routes.js` and `manifest.json`.
 - `npm run prerender -- https://example.com`: Generate static prerendered HTML pages into `dist/`.
+- `npm run indexnow -- https://example.com <KEY> [--write-key] [--dry-run]`: Optionally submit route URLs to IndexNow.
 
 ## Conventions & CI Rules
 
