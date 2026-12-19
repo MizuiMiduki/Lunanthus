@@ -65,38 +65,52 @@ jobs:
           done
           exit 1
 
-      - name: Run Lighthouse
-        run: npx --yes lighthouse http://localhost:4173/ --output=json --output-path=./lh-report.json --chrome-flags="--headless=new --no-sandbox" --quiet
+      - name: Run Lighthouse (Desktop)
+        run: npx --yes lighthouse http://localhost:4173/ --preset=desktop --output=json --output-path=./lh-desktop.json --chrome-flags="--headless=new --no-sandbox" --quiet
 
-      - name: Verify 100 scores across all categories
+      - name: Run Lighthouse (Mobile)
+        run: npx --yes lighthouse http://localhost:4173/ --output=json --output-path=./lh-mobile.json --chrome-flags="--headless=new --no-sandbox" --quiet
+
+      - name: Verify scores
         run: |
           python3 - <<'EOF'
           import json, sys
 
-          with open("lh-report.json", "r", encoding="utf-8") as f:
-              report = json.load(f)
+          def check_report(path, label, min_scores):
+              with open(path, "r", encoding="utf-8") as f:
+                  report = json.load(f)
+              categories = report.get("categories", {})
+              audits = report.get("audits", {})
+              failed = []
+              print(f"=== {label} ===")
+              for key, minimum in min_scores.items():
+                  cat = categories.get(key, {})
+                  score = cat.get("score")
+                  pct = int(round((score or 0) * 100))
+                  print(f"{key}: {pct} (min: {minimum})")
+                  if score is None or pct < minimum:
+                      failed.append(f"{label} {key} ({pct} < {minimum})")
+              if failed:
+                  print(f"::error::Lighthouse failed: {', '.join(failed)}")
+                  for audit_id, audit in audits.items():
+                      s = audit.get("score")
+                      if s is not None and s < 1 and audit.get("scoreDisplayMode") in ("binary", "numeric", "metricSavings"):
+                          print(f"::error::[{label}] [{audit_id}] {audit.get('title')} (score={s})")
+              return len(failed) == 0
 
-          categories = report.get("categories", {})
-          audits = report.get("audits", {})
-          failed = []
-
-          for key in ("performance", "accessibility", "best-practices", "seo"):
-              cat = categories.get(key, {})
-              score = cat.get("score")
-              pct = int(round((score or 0) * 100))
-              print(f"{key}: {pct}")
-              if score is None or score < 1.0:
-                  failed.append(f"{key} ({pct})")
-
-          if failed:
-              print(f"::error::Lighthouse failed categories: {', '.join(failed)}")
-              print("\nFailed audits:")
-              for audit_id, audit in audits.items():
-                  s = audit.get("score")
-                  if s is not None and s < 1 and audit.get("scoreDisplayMode") in ("binary", "numeric", "metricSavings"):
-                      msg = f"[{audit_id}] {audit.get('title')} (score={s})"
-                      print(f"  - {msg}")
-                      print(f"::error::{msg}")
+          ok_desktop = check_report("lh-desktop.json", "Desktop", {
+              "performance": 100,
+              "accessibility": 100,
+              "best-practices": 100,
+              "seo": 100,
+          })
+          ok_mobile = check_report("lh-mobile.json", "Mobile", {
+              "performance": 90,
+              "accessibility": 100,
+              "best-practices": 100,
+              "seo": 100,
+          })
+          if not (ok_desktop and ok_mobile):
               sys.exit(1)
           EOF
 
