@@ -1,0 +1,67 @@
+name: Lighthouse Check
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lighthouse:
+    if: github.repository == 'MizuiMiduki/Lunanthus'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Start static server
+        run: |
+          python3 -m http.server 4173 &
+          echo $! > server.pid
+          for i in $(seq 1 20); do
+            if curl -sf http://localhost:4173/ >/dev/null; then
+              exit 0
+            fi
+            sleep 0.5
+          done
+          exit 1
+
+      - name: Run Lighthouse
+        run: npx --yes lighthouse http://localhost:4173/ --output=json --output-path=./lh-report.json --chrome-flags="--headless=new --no-sandbox" --quiet
+
+      - name: Verify 100 scores across all categories
+        run: |
+          python3 - <<'EOF'
+          import json, sys
+
+          with open("lh-report.json", "r", encoding="utf-8") as f:
+              report = json.load(f)
+
+          categories = report.get("categories", {})
+          audits = report.get("audits", {})
+          failed = []
+
+          for key in ("performance", "accessibility", "best-practices", "seo"):
+              cat = categories.get(key, {})
+              score = cat.get("score")
+              pct = int(round((score or 0) * 100))
+              print(f"{key}: {pct}")
+              if score is None or score < 1.0:
+                  failed.append(f"{key} ({pct})")
+
+          if failed:
+              print("\nFailed audits:")
+              for audit_id, audit in audits.items():
+                  s = audit.get("score")
+                  if s is not None and s < 1 and audit.get("scoreDisplayMode") in ("binary", "numeric", "metricSavings"):
+                      print(f"  - [{audit_id}] {audit.get('title')} (score={s})")
+              sys.exit(1)
+          EOF
+
+      - name: Stop static server
+        if: always()
+        run: |
+          if [ -f server.pid ]; then
+            kill "$(cat server.pid)" || true
+          fi
