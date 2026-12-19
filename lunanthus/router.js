@@ -5,6 +5,7 @@
  *   ogImage?: string;
  *   canonical?: string;
  *   noindex?: boolean;
+ *   seo?: boolean;
  *   alternates?: Record<string, string>;
  *   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
  *   path: string;
@@ -16,11 +17,17 @@
 
 const LUNANTHUS_VERSION = "1.6.0";
 
-/** @type {string | null} */
-const currentScriptSrc =
+/** @type {HTMLScriptElement | null} */
+const currentScriptEl =
     typeof document !== "undefined" && document.currentScript instanceof HTMLScriptElement
-        ? document.currentScript.src
+        ? document.currentScript
         : null;
+
+/** @type {string | null} */
+const currentScriptSrc = currentScriptEl ? currentScriptEl.src : null;
+
+const enableSeo = currentScriptEl?.dataset.seo !== "false";
+const enableI18n = currentScriptEl?.dataset.i18n !== "false";
 
 /**
  * Wappalyzer 等がフレームワークとバージョンを検出できるようメタ情報を公開する
@@ -69,7 +76,9 @@ const resolveLunanthusUrl = (relativePath, fallbackPath) => {
 };
 
 const routesPromise = import(resolveLunanthusUrl("./routes.js", "/lunanthus/routes.js"));
-const i18nPromise = import(resolveLunanthusUrl("./spa/i18n.js", "/lunanthus/spa/i18n.js")).catch(() => null);
+const i18nPromise = enableI18n
+    ? import(resolveLunanthusUrl("./spa/i18n.js", "/lunanthus/spa/i18n.js")).catch(() => null)
+    : Promise.resolve(null);
 
 $(async function () {
     /** @type {{ default: LunanthusRoute[] }} */
@@ -337,7 +346,9 @@ $(async function () {
                 return;
             }
             updatePageTitle("404 Not Found", appName);
-            updateSeoTags(null, appName, true, getCurrentLocale());
+            if (enableSeo) {
+                updateSeoTags(null, appName, true, getCurrentLocale());
+            }
             $app.html("<h1>404<br>Not Found</h1>");
             window.dispatchEvent(
                 new CustomEvent("lunanthus:navigated", {
@@ -359,7 +370,9 @@ $(async function () {
         const locale = getCurrentLocale();
         const resolvedTitle = resolveLocalizedText(route.title, locale);
         updatePageTitle(resolvedTitle, appName);
-        updateSeoTags(route, appName, isNotFound, locale);
+        if (enableSeo && route.seo !== false) {
+            updateSeoTags(route, appName, isNotFound, locale);
+        }
 
         $app.html(html);
         if (i18nModule && $app[0]) {
@@ -387,7 +400,9 @@ $(async function () {
         const locale = getCurrentLocale();
         const resolvedTitle = resolveLocalizedText(route.title, locale);
         updatePageTitle(resolvedTitle, appName);
-        updateSeoTags(route, appName, !matchedRoute, locale);
+        if (enableSeo && route.seo !== false) {
+            updateSeoTags(route, appName, !matchedRoute, locale);
+        }
     });
 
     // popstate（ブラウザの戻る・進む）で再描画

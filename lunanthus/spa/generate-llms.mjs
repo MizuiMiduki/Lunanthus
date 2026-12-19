@@ -58,7 +58,14 @@ const routesModule = await import(pathToFileURL(path.resolve(rootDir, "lunanthus
 const routes = Array.isArray(routesModule.default) ? routesModule.default : [];
 
 const pageLines = routes
-    .filter((route) => route && typeof route.path === "string" && route.path !== "*" && route.noindex !== true)
+    .filter(
+        (route) =>
+            route &&
+            typeof route.path === "string" &&
+            route.path !== "*" &&
+            route.noindex !== true &&
+            route.llms !== false
+    )
     .map((route) => {
         const normalizedPath = route.path.replace(/^\/+/, "");
         const url = new URL(normalizedPath, baseUrl).href;

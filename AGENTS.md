@@ -26,7 +26,7 @@ Each route object supports:
 - `description?`: `string | Record<string, string> | null`
 - `script?`: `string` (loaded as `<script type="module">`)
 - `style?`: `string | null` (`null` preserves current styles; omitted removes page stylesheets)
-- `ogImage?`, `canonical?`, `noindex?`, `alternates?`, `jsonLd?`, `changefreq?`, `priority?`, `sitemap?`, `prerender?`, `indexnow?`
+- `ogImage?`, `canonical?`, `noindex?`, `seo?`, `alternates?`, `jsonLd?`, `changefreq?`, `priority?`, `sitemap?`, `prerender?`, `llms?`, `indexnow?`
 
 ## Commands
 
