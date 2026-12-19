@@ -1,6 +1,12 @@
 /**
  * @typedef {{
- *   title?: string | null;
+ *   title?: string | Record<string, string> | null;
+ *   description?: string | Record<string, string> | null;
+ *   ogImage?: string;
+ *   canonical?: string;
+ *   noindex?: boolean;
+ *   alternates?: Record<string, string>;
+ *   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
  *   path: string;
  *   file: string;
  *   script?: string;
@@ -8,7 +14,7 @@
  * }} LunanthusRoute
  */
 
-const LUNANTHUS_VERSION = "1.5.0";
+const LUNANTHUS_VERSION = "1.6.0";
 
 /** @type {string | null} */
 const currentScriptSrc =
@@ -62,10 +68,14 @@ const resolveLunanthusUrl = (relativePath, fallbackPath) => {
     return fallbackPath;
 };
 
+const routesPromise = import(resolveLunanthusUrl("./routes.js", "/lunanthus/routes.js"));
+const i18nPromise = import(resolveLunanthusUrl("./spa/i18n.js", "/lunanthus/spa/i18n.js")).catch(() => null);
+
 $(async function () {
-    const routesUrl = resolveLunanthusUrl("./routes.js", "/lunanthus/routes.js");
     /** @type {{ default: LunanthusRoute[] }} */
-    const routes = await import(routesUrl);
+    const routes = await routesPromise;
+    /** @type {{ getLocale: () => string; applyTranslations: (root?: ParentNode) => void } | null} */
+    const i18nModule = await i18nPromise;
     const $app = $("#app");
 
     /** @type {string | null} */
@@ -73,40 +83,46 @@ $(async function () {
     let currentRenderId = 0;
 
     /**
-     * Date を YYYYMMDDHHmmss 形式にフォーマットする
+     * 現在のロケールを取得する
      *
-     * @param {Date} date
      * @returns {string}
      */
-    const formatTimestamp = (date) => {
-        const year = date.getFullYear();
-        const month = String(date.getMonth() + 1).padStart(2, "0");
-        const day = String(date.getDate()).padStart(2, "0");
-        const hours = String(date.getHours()).padStart(2, "0");
-        const minutes = String(date.getMinutes()).padStart(2, "0");
-        const seconds = String(date.getSeconds()).padStart(2, "0");
-        return `${year}${month}${day}${hours}${minutes}${seconds}`;
+    const getCurrentLocale = () => {
+        if (i18nModule) {
+            return i18nModule.getLocale();
+        }
+        if (typeof document !== "undefined" && document.documentElement.lang) {
+            return document.documentElement.lang;
+        }
+        if (typeof navigator !== "undefined" && navigator.language) {
+            return navigator.language;
+        }
+        return "ja";
     };
 
     /**
-     * Last-Modified を取得する関数
+     * 文字列またはロケール別オブジェクトからテキストを解決する
      *
-     * @param {string} file
-     * @returns {Promise<string>}
+     * @param {string | Record<string, string> | null | undefined} value
+     * @param {string} locale
+     * @returns {string | null}
      */
-    const getLastModifiedDate = async (file) => {
-        try {
-            const response = await fetch(file, { method: "HEAD" });
-            const lastModified = response.headers.get("Last-Modified");
-
-            if (lastModified) {
-                return formatTimestamp(new Date(lastModified));
-            }
-        } catch (error) {
-            // エラー時は現在時刻を返す
+    const resolveLocalizedText = (value, locale) => {
+        if (typeof value === "string") {
+            return value;
         }
-
-        return formatTimestamp(new Date());
+        if (value && typeof value === "object") {
+            const baseLocale = locale.split(/[-_]/)[0];
+            if (typeof value[locale] === "string") {
+                return value[locale];
+            }
+            if (typeof value[baseLocale] === "string") {
+                return value[baseLocale];
+            }
+            const firstValue = Object.values(value).find((val) => typeof val === "string");
+            return firstValue ?? null;
+        }
+        return null;
     };
 
     /**
@@ -151,6 +167,102 @@ $(async function () {
         }
 
         history.replaceState(history.state, document.title, location.href);
+    };
+
+    /**
+     * meta タグを更新または削除する
+     *
+     * @param {"name" | "property"} attrName
+     * @param {string} key
+     * @param {string | null} content
+     */
+    const upsertMetaTag = (attrName, key, content) => {
+        const selector = `meta[${attrName}="${key}"]`;
+        const existing = document.head.querySelector(selector);
+
+        if (!content) {
+            existing?.remove();
+            return;
+        }
+
+        if (existing) {
+            existing.setAttribute("content", content);
+            return;
+        }
+
+        const meta = document.createElement("meta");
+        meta.setAttribute(attrName, key);
+        meta.setAttribute("content", content);
+        document.head.appendChild(meta);
+    };
+
+    /**
+     * SEO 用メタタグ（description / canonical / OGP / noindex / hreflang / JSON-LD）を更新する
+     *
+     * @param {LunanthusRoute | null} route
+     * @param {string} appName
+     * @param {boolean} isNotFound
+     * @param {string} locale
+     */
+    const updateSeoTags = (route, appName, isNotFound, locale) => {
+        const pageTitle = route ? resolveLocalizedText(route.title, locale) : "404 Not Found";
+        const fullTitle =
+            appName && pageTitle ? `${pageTitle} - ${appName}` : pageTitle || appName || document.title;
+
+        const description = route ? resolveLocalizedText(route.description, locale) : null;
+        const canonicalHref =
+            route && route.canonical
+                ? new URL(route.canonical, location.origin).href
+                : `${location.origin}${location.pathname}`;
+        const ogImageHref = route && route.ogImage ? new URL(route.ogImage, location.origin).href : null;
+        const shouldNoindex = isNotFound || Boolean(route && route.noindex);
+
+        upsertMetaTag("name", "description", description);
+        upsertMetaTag("name", "robots", shouldNoindex ? "noindex" : null);
+        upsertMetaTag("property", "og:type", "website");
+        upsertMetaTag("property", "og:title", fullTitle);
+        upsertMetaTag("property", "og:description", description);
+        upsertMetaTag("property", "og:url", canonicalHref);
+        upsertMetaTag("property", "og:image", ogImageHref);
+
+        // canonical
+        const existingCanonical = document.head.querySelector('link[rel="canonical"]');
+        if (isNotFound) {
+            existingCanonical?.remove();
+        } else if (existingCanonical) {
+            existingCanonical.setAttribute("href", canonicalHref);
+        } else {
+            const link = document.createElement("link");
+            link.rel = "canonical";
+            link.href = canonicalHref;
+            document.head.appendChild(link);
+        }
+
+        // hreflang alternates
+        document.head.querySelectorAll('link[rel="alternate"][data-lunanthus-seo="alternate"]').forEach((el) => el.remove());
+        if (route && route.alternates && typeof route.alternates === "object") {
+            for (const [hreflang, altPath] of Object.entries(route.alternates)) {
+                if (typeof altPath !== "string" || !altPath) {
+                    continue;
+                }
+                const link = document.createElement("link");
+                link.rel = "alternate";
+                link.hreflang = hreflang;
+                link.href = new URL(altPath, location.origin).href;
+                link.setAttribute("data-lunanthus-seo", "alternate");
+                document.head.appendChild(link);
+            }
+        }
+
+        // JSON-LD
+        document.head.querySelectorAll('script[type="application/ld+json"][data-lunanthus-seo="jsonld"]').forEach((el) => el.remove());
+        if (route && route.jsonLd) {
+            const script = document.createElement("script");
+            script.type = "application/ld+json";
+            script.setAttribute("data-lunanthus-seo", "jsonld");
+            script.textContent = JSON.stringify(route.jsonLd);
+            document.head.appendChild(script);
+        }
     };
 
     /**
@@ -205,33 +317,69 @@ $(async function () {
         window.scrollTo(0, 0);
 
         const path = location.pathname;
-        /** @type {LunanthusRoute | undefined} */
-        const route = routes.default.find(r => r.path === path);
-        const appName = await getAppName();
-
-        if (renderId !== currentRenderId) {
-            return;
-        }
+        const matchedRoute = routes.default.find(r => r.path === path);
+        const notFoundRoute = routes.default.find(r => r.path === "*");
+        const route = matchedRoute ?? notFoundRoute;
+        const isNotFound = !matchedRoute;
 
         if (!route) {
+            const appName = await getAppName();
+            if (renderId !== currentRenderId) {
+                return;
+            }
             updatePageTitle("404 Not Found", appName);
+            updateSeoTags(null, appName, true, getCurrentLocale());
             $app.html("<h1>404<br>Not Found</h1>");
+            window.dispatchEvent(
+                new CustomEvent("lunanthus:navigated", {
+                    detail: { path, route: null, isNotFound: true }
+                })
+            );
             return;
         }
 
-        updatePageTitle(route.title, appName);
-
-        const lastModifiedDate = await getLastModifiedDate(route.file);
-        const html = await fetch(`${route.file}?t=${lastModifiedDate}`).then(res => res.text());
+        const [appName, html] = await Promise.all([
+            getAppName(),
+            fetch(route.file, { cache: "no-cache" }).then(res => res.text())
+        ]);
 
         if (renderId !== currentRenderId) {
             return;
         }
 
+        const locale = getCurrentLocale();
+        const resolvedTitle = resolveLocalizedText(route.title, locale);
+        updatePageTitle(resolvedTitle, appName);
+        updateSeoTags(route, appName, isNotFound, locale);
+
         $app.html(html);
+        if (i18nModule && $app[0]) {
+            i18nModule.applyTranslations($app[0]);
+        }
         updatePageScript(route.script);
         updatePageStyle(route.style);
+
+        window.dispatchEvent(
+            new CustomEvent("lunanthus:navigated", {
+                detail: { path, route, isNotFound }
+            })
+        );
     };
+
+    // ロケール変更時に現在のルートタイトルと SEO タグを再反映
+    window.addEventListener("lunanthus:locale-changed", async () => {
+        const path = location.pathname;
+        const matchedRoute = routes.default.find(r => r.path === path);
+        const route = matchedRoute ?? routes.default.find(r => r.path === "*");
+        if (!route) {
+            return;
+        }
+        const appName = await getAppName();
+        const locale = getCurrentLocale();
+        const resolvedTitle = resolveLocalizedText(route.title, locale);
+        updatePageTitle(resolvedTitle, appName);
+        updateSeoTags(route, appName, !matchedRoute, locale);
+    });
 
     // popstate（ブラウザの戻る・進む）で再描画
     $(window).on("popstate", renderPage);
