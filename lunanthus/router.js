@@ -76,16 +76,38 @@ const resolveLunanthusUrl = (relativePath, fallbackPath) => {
 };
 
 const routesPromise = import(resolveLunanthusUrl("./routes.js", "/lunanthus/routes.js"));
-const i18nPromise = enableI18n
-    ? import(resolveLunanthusUrl("./spa/i18n.js", "/lunanthus/spa/i18n.js")).catch(() => null)
-    : Promise.resolve(null);
 
 $(async function () {
     /** @type {{ default: LunanthusRoute[] }} */
     const routes = await routesPromise;
     /** @type {{ getLocale: () => string; applyTranslations: (root?: ParentNode) => void } | null} */
-    const i18nModule = await i18nPromise;
+    let i18nModule = null;
+    /** @type {Promise<{ getLocale: () => string; applyTranslations: (root?: ParentNode) => void } | null> | null} */
+    let i18nLoadPromise = null;
     const $app = $("#app");
+
+    /**
+     * 必要な場合のみ i18n モジュールを遅延読み込みする
+     *
+     * @returns {Promise<{ getLocale: () => string; applyTranslations: (root?: ParentNode) => void } | null>}
+     */
+    const getI18nModule = async () => {
+        if (!enableI18n) {
+            return null;
+        }
+        if (i18nModule) {
+            return i18nModule;
+        }
+        if (!i18nLoadPromise) {
+            i18nLoadPromise = import(resolveLunanthusUrl("./spa/i18n.js", "/lunanthus/spa/i18n.js"))
+                .then((mod) => {
+                    i18nModule = mod;
+                    return mod;
+                })
+                .catch(() => null);
+        }
+        return i18nLoadPromise;
+    };
 
     /** @type {string | null} */
     let cachedAppName = null;
@@ -103,6 +125,14 @@ $(async function () {
     const getCurrentLocale = () => {
         if (i18nModule) {
             return i18nModule.getLocale();
+        }
+        try {
+            const saved = localStorage.getItem("lunanthus:locale");
+            if (saved) {
+                return saved;
+            }
+        } catch (error) {
+            // ストレージ無効環境は無視
         }
         if (typeof document !== "undefined" && document.documentElement.lang) {
             return document.documentElement.lang;
@@ -402,8 +432,12 @@ $(async function () {
         }
 
         $app.html(html);
-        if (i18nModule && $app[0]) {
-            i18nModule.applyTranslations($app[0]);
+        if (enableI18n && $app[0] && $app[0].querySelector("[data-i18n], [data-i18n-attr]")) {
+            const loadedI18n = await getI18nModule();
+            if (renderId !== currentRenderId) {
+                return;
+            }
+            loadedI18n?.applyTranslations($app[0]);
         }
         updatePageScript(route.script);
         updatePageStyle(route.style);
