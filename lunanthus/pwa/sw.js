@@ -2,10 +2,16 @@ let CURRENT_VERSION = "0.0.0";
 let CACHE_NAME = "app-cache-" + CURRENT_VERSION;
 
 async function loadVersion() {
-    const res = await fetch("/lunanthus/pwa/manifest.json");
-    const manifest = await res.json();
-    CURRENT_VERSION = manifest.version;
-    CACHE_NAME = "app-cache-" + CURRENT_VERSION;
+    try {
+        const res = await fetch("/lunanthus/pwa/manifest.json");
+        const manifest = await res.json();
+        if (typeof manifest.version === "string" && manifest.version) {
+            CURRENT_VERSION = manifest.version;
+            CACHE_NAME = "app-cache-" + CURRENT_VERSION;
+        }
+    } catch (error) {
+        // 取得失敗時はデフォルトバージョンを維持
+    }
 }
 
 self.addEventListener("install", (/** @type {ExtendableEvent} */ event) => {
@@ -20,15 +26,13 @@ self.addEventListener("install", (/** @type {ExtendableEvent} */ event) => {
 self.addEventListener("activate", (/** @type {ExtendableEvent} */ event) => {
     event.waitUntil(
         (async () => {
-            clients.claim();
+            await clients.claim();
 
             const keys = await caches.keys();
             await Promise.all(
-                keys.map((key) => {
-                    if (!key.includes(CURRENT_VERSION)) {
-                        return caches.delete(key);
-                    }
-                })
+                keys
+                    .filter((key) => !key.includes(CURRENT_VERSION))
+                    .map((key) => caches.delete(key))
             );
         })()
     );
@@ -37,3 +41,4 @@ self.addEventListener("activate", (/** @type {ExtendableEvent} */ event) => {
 self.addEventListener("fetch", (/** @type {FetchEvent} */ event) => {
     event.respondWith(fetch(event.request));
 });
+
