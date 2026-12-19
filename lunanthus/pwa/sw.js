@@ -1,44 +1,115 @@
-let CURRENT_VERSION = "0.0.0";
-let CACHE_NAME = "app-cache-" + CURRENT_VERSION;
-
-async function loadVersion() {
-    try {
-        const res = await fetch("/lunanthus/pwa/manifest.json");
-        const manifest = await res.json();
-        if (typeof manifest.version === "string" && manifest.version) {
-            CURRENT_VERSION = manifest.version;
-            CACHE_NAME = "app-cache-" + CURRENT_VERSION;
-        }
-    } catch (error) {
-        // 取得失敗時はデフォルトバージョンを維持
+if (typeof window !== "undefined") {
+    // index.html から <script src="..."> で直接読み込まれた場合でも Service Worker として登録する
+    if ("serviceWorker" in navigator) {
+        const swUrl =
+            document.currentScript instanceof HTMLScriptElement && document.currentScript.src
+                ? document.currentScript.src
+                : "/lunanthus/pwa/sw.js";
+        navigator.serviceWorker.register(swUrl).catch((error) => {
+            console.error("Service Worker registration failed:", error);
+        });
     }
+} else {
+    const CACHE_PREFIX = "app-cache-";
+    let CURRENT_VERSION = "0.0.0";
+    let CACHE_NAME = CACHE_PREFIX + CURRENT_VERSION;
+
+    /**
+     * Service Worker の設置場所を基準に manifest.json の URL を解決する
+     *
+     * @returns {string}
+     */
+    const getManifestUrl = () => {
+        return new URL("./manifest.json", self.location.href).href;
+    };
+
+    /**
+     * manifest.json から最新バージョンを取得し、古いバージョンのキャッシュを削除する
+     *
+     * @returns {Promise<void>}
+     */
+    const syncCacheVersion = async () => {
+        try {
+            const res = await fetch(getManifestUrl(), { cache: "no-store" });
+            if (!res.ok) {
+                return;
+            }
+            const manifest = await res.json();
+            if (typeof manifest.version === "string" && manifest.version) {
+                CURRENT_VERSION = manifest.version;
+                CACHE_NAME = CACHE_PREFIX + CURRENT_VERSION;
+            }
+        } catch (error) {
+            // 取得失敗時は現在のバージョンを維持
+            return;
+        }
+
+        const keys = await caches.keys();
+        await Promise.all(
+            keys
+                .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+                .map((key) => caches.delete(key))
+        );
+    };
+
+    /**
+     * Network-First 戦略でリクエストを処理し、取得成功時は現在のバージョンキャッシュへ保存する
+     *
+     * @param {FetchEvent} event
+     * @returns {Promise<Response>}
+     */
+    const handleFetch = async (event) => {
+        const { request } = event;
+        const url = new URL(request.url);
+        const isCacheableTarget =
+            request.method === "GET" &&
+            url.origin === self.location.origin &&
+            url.href !== getManifestUrl();
+
+        if (!isCacheableTarget) {
+            return fetch(request);
+        }
+
+        try {
+            const networkResponse = await fetch(request);
+            if (networkResponse.ok) {
+                const cache = await caches.open(CACHE_NAME);
+                await cache.put(request, networkResponse.clone());
+            }
+            return networkResponse;
+        } catch (error) {
+            const cachedResponse = await caches.match(request);
+            if (cachedResponse) {
+                return cachedResponse;
+            }
+            throw error;
+        }
+    };
+
+    self.addEventListener("install", (/** @type {ExtendableEvent} */ event) => {
+        event.waitUntil(
+            (async () => {
+                await syncCacheVersion();
+                self.skipWaiting();
+            })()
+        );
+    });
+
+    self.addEventListener("activate", (/** @type {ExtendableEvent} */ event) => {
+        event.waitUntil(
+            (async () => {
+                await clients.claim();
+                await syncCacheVersion();
+            })()
+        );
+    });
+
+    self.addEventListener("fetch", (/** @type {FetchEvent} */ event) => {
+        if (event.request.mode === "navigate") {
+            event.waitUntil(syncCacheVersion());
+        }
+        event.respondWith(handleFetch(event));
+    });
 }
 
-self.addEventListener("install", (/** @type {ExtendableEvent} */ event) => {
-    event.waitUntil(
-        (async () => {
-            await loadVersion();
-            self.skipWaiting();
-        })()
-    );
-});
-
-self.addEventListener("activate", (/** @type {ExtendableEvent} */ event) => {
-    event.waitUntil(
-        (async () => {
-            await clients.claim();
-
-            const keys = await caches.keys();
-            await Promise.all(
-                keys
-                    .filter((key) => !key.includes(CURRENT_VERSION))
-                    .map((key) => caches.delete(key))
-            );
-        })()
-    );
-});
-
-self.addEventListener("fetch", (/** @type {FetchEvent} */ event) => {
-    event.respondWith(fetch(event.request));
-});
 
