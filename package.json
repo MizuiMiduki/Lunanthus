@@ -11,6 +11,7 @@
     "dev": "vite",
     "build": "vite build",
     "sitemap": "node lunanthus/spa/generate-sitemap.mjs",
-    "prerender": "node lunanthus/spa/prerender.mjs"
+    "prerender": "node lunanthus/spa/prerender.mjs",
+    "llms": "node lunanthus/spa/generate-llms.mjs"
   }
 }

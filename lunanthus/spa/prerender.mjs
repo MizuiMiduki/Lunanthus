@@ -87,7 +87,7 @@ fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
 // 静的アセット・設定ファイルを出力先へコピー
-for (const entry of ["lunanthus", "pages", ".htaccess", "robots.txt", "sitemap.xml"]) {
+for (const entry of ["lunanthus", "pages", ".htaccess", "robots.txt", "sitemap.xml", "llms.txt"]) {
     const src = path.resolve(rootDir, entry);
     if (fs.existsSync(src)) {
         fs.cpSync(src, path.join(outDir, entry), { recursive: true });

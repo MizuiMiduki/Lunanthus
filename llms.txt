@@ -1,0 +1,8 @@
+# Lunanthus
+
+> Vanilla JS + jQuery の環境で PWA + SPA に対応した Web サイトを構築するための軽量フレームワークです。
+
+## Pages
+
+- [Home](/): トップページ
+- [About](/about): バージョン・作者・ライセンス情報
