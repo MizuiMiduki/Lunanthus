@@ -68,20 +68,15 @@ const resolveLunanthusUrl = (relativePath, fallbackPath) => {
     return fallbackPath;
 };
 
-$(async function () {
-    const routesUrl = resolveLunanthusUrl("./routes.js", "/lunanthus/routes.js");
-    /** @type {{ default: LunanthusRoute[] }} */
-    const routes = await import(routesUrl);
-    const $app = $("#app");
+const routesPromise = import(resolveLunanthusUrl("./routes.js", "/lunanthus/routes.js"));
+const i18nPromise = import(resolveLunanthusUrl("./spa/i18n.js", "/lunanthus/spa/i18n.js")).catch(() => null);
 
+$(async function () {
+    /** @type {{ default: LunanthusRoute[] }} */
+    const routes = await routesPromise;
     /** @type {{ getLocale: () => string; applyTranslations: (root?: ParentNode) => void } | null} */
-    let i18nModule = null;
-    try {
-        const i18nUrl = resolveLunanthusUrl("./spa/i18n.js", "/lunanthus/spa/i18n.js");
-        i18nModule = await import(i18nUrl);
-    } catch (error) {
-        // i18n モジュール未配置環境では従来通り動作
-    }
+    const i18nModule = await i18nPromise;
+    const $app = $("#app");
 
     /** @type {string | null} */
     let cachedAppName = null;
@@ -128,43 +123,6 @@ $(async function () {
             return firstValue ?? null;
         }
         return null;
-    };
-
-    /**
-     * Date を YYYYMMDDHHmmss 形式にフォーマットする
-     *
-     * @param {Date} date
-     * @returns {string}
-     */
-    const formatTimestamp = (date) => {
-        const year = date.getFullYear();
-        const month = String(date.getMonth() + 1).padStart(2, "0");
-        const day = String(date.getDate()).padStart(2, "0");
-        const hours = String(date.getHours()).padStart(2, "0");
-        const minutes = String(date.getMinutes()).padStart(2, "0");
-        const seconds = String(date.getSeconds()).padStart(2, "0");
-        return `${year}${month}${day}${hours}${minutes}${seconds}`;
-    };
-
-    /**
-     * Last-Modified を取得する関数
-     *
-     * @param {string} file
-     * @returns {Promise<string>}
-     */
-    const getLastModifiedDate = async (file) => {
-        try {
-            const response = await fetch(file, { method: "HEAD" });
-            const lastModified = response.headers.get("Last-Modified");
-
-            if (lastModified) {
-                return formatTimestamp(new Date(lastModified));
-            }
-        } catch (error) {
-            // エラー時は現在時刻を返す
-        }
-
-        return formatTimestamp(new Date());
     };
 
     /**
@@ -363,13 +321,12 @@ $(async function () {
         const notFoundRoute = routes.default.find(r => r.path === "*");
         const route = matchedRoute ?? notFoundRoute;
         const isNotFound = !matchedRoute;
-        const appName = await getAppName();
-
-        if (renderId !== currentRenderId) {
-            return;
-        }
 
         if (!route) {
+            const appName = await getAppName();
+            if (renderId !== currentRenderId) {
+                return;
+            }
             updatePageTitle("404 Not Found", appName);
             updateSeoTags(null, appName, true, getCurrentLocale());
             $app.html("<h1>404<br>Not Found</h1>");
@@ -381,17 +338,19 @@ $(async function () {
             return;
         }
 
-        const locale = getCurrentLocale();
-        const resolvedTitle = resolveLocalizedText(route.title, locale);
-        updatePageTitle(resolvedTitle, appName);
-        updateSeoTags(route, appName, isNotFound, locale);
-
-        const lastModifiedDate = await getLastModifiedDate(route.file);
-        const html = await fetch(`${route.file}?t=${lastModifiedDate}`).then(res => res.text());
+        const [appName, html] = await Promise.all([
+            getAppName(),
+            fetch(route.file, { cache: "no-cache" }).then(res => res.text())
+        ]);
 
         if (renderId !== currentRenderId) {
             return;
         }
+
+        const locale = getCurrentLocale();
+        const resolvedTitle = resolveLocalizedText(route.title, locale);
+        updatePageTitle(resolvedTitle, appName);
+        updateSeoTags(route, appName, isNotFound, locale);
 
         $app.html(html);
         if (i18nModule && $app[0]) {
