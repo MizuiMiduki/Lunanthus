@@ -15,7 +15,7 @@
  * }} LunanthusRoute
  */
 
-const LUNANTHUS_VERSION = "1.6.0";
+const LUNANTHUS_VERSION = "1.6.2";
 
 /** @type {HTMLScriptElement | null} */
 const currentScriptEl =
@@ -109,8 +109,8 @@ $(async function () {
         return i18nLoadPromise;
     };
 
-    /** @type {string | null} */
-    let cachedAppName = null;
+    /** @type {{ name: string; version: string } | null} */
+    let cachedManifestInfo = null;
     let currentRenderId = 0;
     const defaultDescription =
         typeof document !== "undefined"
@@ -169,29 +169,33 @@ $(async function () {
     };
 
     /**
-     * manifest.json からアプリ名を取得する（初回取得後はキャッシュ）
+     * manifest.json からアプリ名とバージョンを取得する（初回取得後はキャッシュ）
      *
-     * @returns {Promise<string>}
+     * @returns {Promise<{ name: string; version: string }>}
      */
-    const getAppName = async () => {
-        if (cachedAppName !== null) {
-            return cachedAppName;
+    const getManifestInfo = async () => {
+        if (cachedManifestInfo !== null) {
+            return cachedManifestInfo;
         }
 
         try {
             const manifestUrl = resolveLunanthusUrl("./pwa/manifest.json", "/lunanthus/pwa/manifest.json");
             const manifest = await fetch(manifestUrl);
             const manifestData = await manifest.json();
-            if (typeof manifestData.name === "string") {
-                const appName = manifestData.name;
-                cachedAppName = appName;
-                return appName;
-            }
+            const info = {
+                name: typeof manifestData.name === "string" ? manifestData.name : "",
+                version:
+                    typeof manifestData.version === "string" && manifestData.version
+                        ? manifestData.version
+                        : LUNANTHUS_VERSION
+            };
+            cachedManifestInfo = info;
+            return info;
         } catch (error) {
-            // 取得失敗時は空文字にフォールバック
+            // 取得失敗時はフォールバック値を返す
         }
 
-        return "";
+        return { name: "", version: LUNANTHUS_VERSION };
     };
 
     /**
@@ -314,31 +318,65 @@ $(async function () {
     };
 
     /**
-     * スクリプトの動的読み込み（type="module" 対応）
+     * アセット URL にバージョンベースのキャッシュバスターを付与する
+     *
+     * @param {string} assetPath
+     * @param {string} version
+     * @returns {string}
+     */
+    const appendVersionQuery = (assetPath, version) => {
+        const sep = assetPath.includes("?") ? "&" : "?";
+        return `${assetPath}${sep}v=${encodeURIComponent(version)}`;
+    };
+
+    /**
+     * スクリプトの動的読み込み（type="module" 対応・jQuery の同期 XHR を回避）
      *
      * @param {string | undefined} scriptPath
+     * @param {string} version
      */
-    const updatePageScript = (scriptPath) => {
-        $("script[type='module']").remove();
+    const updatePageScript = (scriptPath, version) => {
+        document.querySelectorAll("script[type='module']").forEach((el) => el.remove());
 
         if (!scriptPath) {
             return;
         }
 
-        const $script = $("<script>").attr({
-            src: `${scriptPath}?t=${Date.now()}`,
-            type: "module",
-            charset: "UTF-8"
+        const script = document.createElement("script");
+        script.src = appendVersionQuery(scriptPath, version);
+        script.type = "module";
+        script.charset = "UTF-8";
+        document.body.appendChild(script);
+    };
+
+    /**
+     * HTML を #app に挿入し、埋め込み <script> を同期 XHR なしで実行する
+     *
+     * @param {string} html
+     */
+    const renderHtmlIntoApp = (html) => {
+        const container = $app[0];
+        if (!container) {
+            return;
+        }
+        container.innerHTML = html;
+        container.querySelectorAll("script").forEach((oldScript) => {
+            const newScript = document.createElement("script");
+            for (const attr of Array.from(oldScript.attributes)) {
+                newScript.setAttribute(attr.name, attr.value);
+            }
+            newScript.textContent = oldScript.textContent;
+            oldScript.replaceWith(newScript);
         });
-        $("body").append($script);
     };
 
     /**
      * スタイルシートの動的読み込み（title="Style" で識別）
      *
      * @param {string | null | undefined} stylePath
+     * @param {string} version
      */
-    const updatePageStyle = (stylePath) => {
+    const updatePageStyle = (stylePath, version) => {
         $("link[rel='stylesheet'][title='Style']").remove();
 
         if (stylePath === null) {
@@ -349,7 +387,7 @@ $(async function () {
         if (stylePath) {
             const $style = $("<link>").attr({
                 rel: "stylesheet",
-                href: `${stylePath}?t=${Date.now()}`,
+                href: appendVersionQuery(stylePath, version),
                 type: "text/css",
                 title: "Style"
             });
@@ -398,7 +436,7 @@ $(async function () {
         const isNotFound = !matchedRoute;
 
         if (!route) {
-            const appName = await getAppName();
+            const { name: appName } = await getManifestInfo();
             if (renderId !== currentRenderId) {
                 return;
             }
@@ -415,8 +453,8 @@ $(async function () {
             return;
         }
 
-        const [appName, html] = await Promise.all([
-            getAppName(),
+        const [manifestInfo, html] = await Promise.all([
+            getManifestInfo(),
             fetch(route.file, { cache: "no-cache" }).then(res => res.text())
         ]);
 
@@ -426,12 +464,12 @@ $(async function () {
 
         const locale = getCurrentLocale();
         const resolvedTitle = resolveLocalizedText(route.title, locale);
-        updatePageTitle(resolvedTitle, appName);
+        updatePageTitle(resolvedTitle, manifestInfo.name);
         if (enableSeo && route.seo !== false) {
-            updateSeoTags(route, appName, isNotFound, locale);
+            updateSeoTags(route, manifestInfo.name, isNotFound, locale);
         }
 
-        $app.html(html);
+        renderHtmlIntoApp(html);
         if (enableI18n && $app[0] && $app[0].querySelector("[data-i18n], [data-i18n-attr]")) {
             const loadedI18n = await getI18nModule();
             if (renderId !== currentRenderId) {
@@ -439,8 +477,8 @@ $(async function () {
             }
             loadedI18n?.applyTranslations($app[0]);
         }
-        updatePageScript(route.script);
-        updatePageStyle(route.style);
+        updatePageScript(route.script, manifestInfo.version);
+        updatePageStyle(route.style, manifestInfo.version);
 
         window.dispatchEvent(
             new CustomEvent("lunanthus:navigated", {
@@ -456,7 +494,7 @@ $(async function () {
         if (!route) {
             return;
         }
-        const appName = await getAppName();
+        const { name: appName } = await getManifestInfo();
         const locale = getCurrentLocale();
         const resolvedTitle = resolveLocalizedText(route.title, locale);
         updatePageTitle(resolvedTitle, appName);
