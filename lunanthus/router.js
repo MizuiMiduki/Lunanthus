@@ -81,6 +81,10 @@ $(async function () {
     /** @type {string | null} */
     let cachedAppName = null;
     let currentRenderId = 0;
+    const defaultDescription =
+        typeof document !== "undefined"
+            ? document.head.querySelector('meta[name="description"]')?.getAttribute("content") ?? null
+            : null;
 
     /**
      * 現在のロケールを取得する
@@ -209,7 +213,12 @@ $(async function () {
         const fullTitle =
             appName && pageTitle ? `${pageTitle} - ${appName}` : pageTitle || appName || document.title;
 
-        const description = route ? resolveLocalizedText(route.description, locale) : null;
+        const description =
+            route && route.description !== undefined
+                ? resolveLocalizedText(route.description, locale)
+                : isNotFound
+                    ? null
+                    : defaultDescription;
         const canonicalHref =
             route && route.canonical
                 ? new URL(route.canonical, location.origin).href
