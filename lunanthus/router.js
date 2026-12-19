@@ -1,6 +1,6 @@
 /**
  * @typedef {{
- *   title?: string | null;
+ *   title?: string | Record<string, string> | null;
  *   path: string;
  *   file: string;
  *   script?: string;
@@ -8,7 +8,7 @@
  * }} LunanthusRoute
  */
 
-const LUNANTHUS_VERSION = "1.5.0";
+const LUNANTHUS_VERSION = "1.6.0";
 
 /** @type {string | null} */
 const currentScriptSrc =
@@ -68,9 +68,61 @@ $(async function () {
     const routes = await import(routesUrl);
     const $app = $("#app");
 
+    /** @type {{ getLocale: () => string; applyTranslations: (root?: ParentNode) => void } | null} */
+    let i18nModule = null;
+    try {
+        const i18nUrl = resolveLunanthusUrl("./spa/i18n.js", "/lunanthus/spa/i18n.js");
+        i18nModule = await import(i18nUrl);
+    } catch (error) {
+        // i18n モジュール未配置環境では従来通り動作
+    }
+
     /** @type {string | null} */
     let cachedAppName = null;
     let currentRenderId = 0;
+
+    /**
+     * 現在のロケールを取得する
+     *
+     * @returns {string}
+     */
+    const getCurrentLocale = () => {
+        if (i18nModule) {
+            return i18nModule.getLocale();
+        }
+        if (typeof document !== "undefined" && document.documentElement.lang) {
+            return document.documentElement.lang;
+        }
+        if (typeof navigator !== "undefined" && navigator.language) {
+            return navigator.language;
+        }
+        return "ja";
+    };
+
+    /**
+     * 文字列またはロケール別オブジェクトからタイトルを解決する
+     *
+     * @param {string | Record<string, string> | null | undefined} title
+     * @param {string} locale
+     * @returns {string | null}
+     */
+    const resolveLocalizedTitle = (title, locale) => {
+        if (typeof title === "string") {
+            return title;
+        }
+        if (title && typeof title === "object") {
+            const baseLocale = locale.split(/[-_]/)[0];
+            if (typeof title[locale] === "string") {
+                return title[locale];
+            }
+            if (typeof title[baseLocale] === "string") {
+                return title[baseLocale];
+            }
+            const firstValue = Object.values(title).find((val) => typeof val === "string");
+            return firstValue ?? null;
+        }
+        return null;
+    };
 
     /**
      * Date を YYYYMMDDHHmmss 形式にフォーマットする
@@ -205,8 +257,10 @@ $(async function () {
         window.scrollTo(0, 0);
 
         const path = location.pathname;
-        /** @type {LunanthusRoute | undefined} */
-        const route = routes.default.find(r => r.path === path);
+        const matchedRoute = routes.default.find(r => r.path === path);
+        const notFoundRoute = routes.default.find(r => r.path === "*");
+        const route = matchedRoute ?? notFoundRoute;
+        const isNotFound = !matchedRoute;
         const appName = await getAppName();
 
         if (renderId !== currentRenderId) {
@@ -216,10 +270,16 @@ $(async function () {
         if (!route) {
             updatePageTitle("404 Not Found", appName);
             $app.html("<h1>404<br>Not Found</h1>");
+            window.dispatchEvent(
+                new CustomEvent("lunanthus:navigated", {
+                    detail: { path, route: null, isNotFound: true }
+                })
+            );
             return;
         }
 
-        updatePageTitle(route.title, appName);
+        const resolvedTitle = resolveLocalizedTitle(route.title, getCurrentLocale());
+        updatePageTitle(resolvedTitle, appName);
 
         const lastModifiedDate = await getLastModifiedDate(route.file);
         const html = await fetch(`${route.file}?t=${lastModifiedDate}`).then(res => res.text());
@@ -229,9 +289,30 @@ $(async function () {
         }
 
         $app.html(html);
+        if (i18nModule && $app[0]) {
+            i18nModule.applyTranslations($app[0]);
+        }
         updatePageScript(route.script);
         updatePageStyle(route.style);
+
+        window.dispatchEvent(
+            new CustomEvent("lunanthus:navigated", {
+                detail: { path, route, isNotFound }
+            })
+        );
     };
+
+    // ロケール変更時に現在のルートタイトルを再反映
+    window.addEventListener("lunanthus:locale-changed", async () => {
+        const path = location.pathname;
+        const route = routes.default.find(r => r.path === path) ?? routes.default.find(r => r.path === "*");
+        if (!route) {
+            return;
+        }
+        const appName = await getAppName();
+        const resolvedTitle = resolveLocalizedTitle(route.title, getCurrentLocale());
+        updatePageTitle(resolvedTitle, appName);
+    });
 
     // popstate（ブラウザの戻る・進む）で再描画
     $(window).on("popstate", renderPage);
