@@ -9,6 +9,7 @@
   "scripts": {
     "type-check": "tsc --noEmit",
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "sitemap": "node lunanthus/spa/generate-sitemap.mjs"
   }
 }
