@@ -1,0 +1,122 @@
+name: Lighthouse Check
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lighthouse:
+    if: github.repository == 'MizuiMiduki/Lunanthus'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Start static server
+        run: |
+          node - <<'EOF' &
+          const http = require("node:http");
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const zlib = require("node:zlib");
+          const mime = {
+            ".html": "text/html; charset=utf-8",
+            ".js": "application/javascript; charset=utf-8",
+            ".mjs": "application/javascript; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".json": "application/json; charset=utf-8",
+            ".png": "image/png",
+            ".svg": "image/svg+xml",
+            ".txt": "text/plain; charset=utf-8",
+            ".xml": "application/xml; charset=utf-8"
+          };
+          const root = process.cwd();
+          http.createServer((req, res) => {
+            const reqPath = (req.url || "/").split("?")[0];
+            let filePath = path.join(root, reqPath === "/" ? "index.html" : reqPath);
+            if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+              filePath = path.join(root, "index.html");
+            }
+            const ext = path.extname(filePath);
+            const data = fs.readFileSync(filePath);
+            const headers = {
+              "Content-Type": mime[ext] || "application/octet-stream",
+              "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=31536000"
+            };
+            if (/\.(html|js|mjs|css|json|svg|txt|xml)$/.test(ext) && (req.headers["accept-encoding"] || "").includes("gzip")) {
+              headers["Content-Encoding"] = "gzip";
+              res.writeHead(200, headers);
+              res.end(zlib.gzipSync(data));
+            } else {
+              res.writeHead(200, headers);
+              res.end(data);
+            }
+          }).listen(4173, "127.0.0.1");
+          EOF
+          echo $! > server.pid
+          for i in $(seq 1 20); do
+            if curl -sf http://localhost:4173/ >/dev/null; then
+              exit 0
+            fi
+            sleep 0.5
+          done
+          exit 1
+
+      - name: Run Lighthouse (Desktop)
+        run: npx --yes lighthouse http://localhost:4173/ --preset=desktop --output=json --output-path=./lh-desktop.json --chrome-flags="--headless=new --no-sandbox" --quiet
+
+      - name: Run Lighthouse (Mobile)
+        run: npx --yes lighthouse http://localhost:4173/ --output=json --output-path=./lh-mobile.json --chrome-flags="--headless=new --no-sandbox" --quiet
+
+      - name: Verify scores
+        run: |
+          python3 - <<'EOF'
+          import json, sys
+
+          def check_report(path, label, min_scores):
+              with open(path, "r", encoding="utf-8") as f:
+                  report = json.load(f)
+              categories = report.get("categories", {})
+              audits = report.get("audits", {})
+              failed = []
+              print(f"=== {label} ===")
+              for key, minimum in min_scores.items():
+                  cat = categories.get(key, {})
+                  score = cat.get("score")
+                  pct = int(round((score or 0) * 100))
+                  print(f"{key}: {pct} (min: {minimum})")
+                  if score is None or pct < minimum:
+                      failed.append(f"{label} {key} ({pct} < {minimum})")
+              if failed:
+                  print(f"::error::Lighthouse failed: {', '.join(failed)}")
+                  for audit_id, audit in audits.items():
+                      s = audit.get("score")
+                      if s is not None and s < 1 and audit.get("scoreDisplayMode") in ("binary", "numeric", "metricSavings"):
+                          print(f"::error::[{label}] [{audit_id}] {audit.get('title')} (score={s})")
+              return len(failed) == 0
+
+          ok_desktop = check_report("lh-desktop.json", "Desktop", {
+              "performance": 100,
+              "accessibility": 100,
+              "best-practices": 100,
+              "seo": 100,
+          })
+          ok_mobile = check_report("lh-mobile.json", "Mobile", {
+              "performance": 90,
+              "accessibility": 100,
+              "best-practices": 100,
+              "seo": 100,
+          })
+          if not (ok_desktop and ok_mobile):
+              sys.exit(1)
+          EOF
+
+      - name: Stop static server
+        if: always()
+        run: |
+          if [ -f server.pid ]; then
+            kill "$(cat server.pid)" || true
+          fi

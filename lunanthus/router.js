@@ -5,6 +5,7 @@
  *   ogImage?: string;
  *   canonical?: string;
  *   noindex?: boolean;
+ *   seo?: boolean;
  *   alternates?: Record<string, string>;
  *   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
  *   path: string;
@@ -16,11 +17,17 @@
 
 const LUNANTHUS_VERSION = "1.6.0";
 
-/** @type {string | null} */
-const currentScriptSrc =
+/** @type {HTMLScriptElement | null} */
+const currentScriptEl =
     typeof document !== "undefined" && document.currentScript instanceof HTMLScriptElement
-        ? document.currentScript.src
+        ? document.currentScript
         : null;
+
+/** @type {string | null} */
+const currentScriptSrc = currentScriptEl ? currentScriptEl.src : null;
+
+const enableSeo = currentScriptEl?.dataset.seo !== "false";
+const enableI18n = currentScriptEl?.dataset.i18n !== "false";
 
 /**
  * Wappalyzer 等がフレームワークとバージョンを検出できるようメタ情報を公開する
@@ -69,18 +76,46 @@ const resolveLunanthusUrl = (relativePath, fallbackPath) => {
 };
 
 const routesPromise = import(resolveLunanthusUrl("./routes.js", "/lunanthus/routes.js"));
-const i18nPromise = import(resolveLunanthusUrl("./spa/i18n.js", "/lunanthus/spa/i18n.js")).catch(() => null);
 
 $(async function () {
     /** @type {{ default: LunanthusRoute[] }} */
     const routes = await routesPromise;
     /** @type {{ getLocale: () => string; applyTranslations: (root?: ParentNode) => void } | null} */
-    const i18nModule = await i18nPromise;
+    let i18nModule = null;
+    /** @type {Promise<{ getLocale: () => string; applyTranslations: (root?: ParentNode) => void } | null> | null} */
+    let i18nLoadPromise = null;
     const $app = $("#app");
+
+    /**
+     * 必要な場合のみ i18n モジュールを遅延読み込みする
+     *
+     * @returns {Promise<{ getLocale: () => string; applyTranslations: (root?: ParentNode) => void } | null>}
+     */
+    const getI18nModule = async () => {
+        if (!enableI18n) {
+            return null;
+        }
+        if (i18nModule) {
+            return i18nModule;
+        }
+        if (!i18nLoadPromise) {
+            i18nLoadPromise = import(resolveLunanthusUrl("./spa/i18n.js", "/lunanthus/spa/i18n.js"))
+                .then((mod) => {
+                    i18nModule = mod;
+                    return mod;
+                })
+                .catch(() => null);
+        }
+        return i18nLoadPromise;
+    };
 
     /** @type {string | null} */
     let cachedAppName = null;
     let currentRenderId = 0;
+    const defaultDescription =
+        typeof document !== "undefined"
+            ? document.head.querySelector('meta[name="description"]')?.getAttribute("content") ?? null
+            : null;
 
     /**
      * 現在のロケールを取得する
@@ -90,6 +125,14 @@ $(async function () {
     const getCurrentLocale = () => {
         if (i18nModule) {
             return i18nModule.getLocale();
+        }
+        try {
+            const saved = localStorage.getItem("lunanthus:locale");
+            if (saved) {
+                return saved;
+            }
+        } catch (error) {
+            // ストレージ無効環境は無視
         }
         if (typeof document !== "undefined" && document.documentElement.lang) {
             return document.documentElement.lang;
@@ -209,7 +252,12 @@ $(async function () {
         const fullTitle =
             appName && pageTitle ? `${pageTitle} - ${appName}` : pageTitle || appName || document.title;
 
-        const description = route ? resolveLocalizedText(route.description, locale) : null;
+        const description =
+            route && route.description !== undefined
+                ? resolveLocalizedText(route.description, locale)
+                : isNotFound
+                    ? null
+                    : defaultDescription;
         const canonicalHref =
             route && route.canonical
                 ? new URL(route.canonical, location.origin).href
@@ -312,13 +360,40 @@ $(async function () {
         }
     };
 
+    /**
+     * パス末尾のスラッシュを正規化する（"/" 以外）
+     *
+     * @param {string} pathname
+     * @returns {string}
+     */
+    const normalizePath = (pathname) => {
+        if (!pathname || pathname === "/") {
+            return "/";
+        }
+        return pathname.replace(/\/+$/, "") || "/";
+    };
+
+    /**
+     * パスに一致するルートと 404 ルートを解決する
+     *
+     * @param {string} pathname
+     * @returns {{ matchedRoute: LunanthusRoute | undefined; notFoundRoute: LunanthusRoute | undefined }}
+     */
+    const resolveRoutes = (pathname) => {
+        const normalized = normalizePath(pathname);
+        const matchedRoute = routes.default.find(
+            (r) => r.path !== "*" && normalizePath(r.path) === normalized
+        );
+        const notFoundRoute = routes.default.find((r) => r.path === "*");
+        return { matchedRoute, notFoundRoute };
+    };
+
     const renderPage = async () => {
         const renderId = ++currentRenderId;
         window.scrollTo(0, 0);
 
-        const path = location.pathname;
-        const matchedRoute = routes.default.find(r => r.path === path);
-        const notFoundRoute = routes.default.find(r => r.path === "*");
+        const path = normalizePath(location.pathname);
+        const { matchedRoute, notFoundRoute } = resolveRoutes(path);
         const route = matchedRoute ?? notFoundRoute;
         const isNotFound = !matchedRoute;
 
@@ -328,7 +403,9 @@ $(async function () {
                 return;
             }
             updatePageTitle("404 Not Found", appName);
-            updateSeoTags(null, appName, true, getCurrentLocale());
+            if (enableSeo) {
+                updateSeoTags(null, appName, true, getCurrentLocale());
+            }
             $app.html("<h1>404<br>Not Found</h1>");
             window.dispatchEvent(
                 new CustomEvent("lunanthus:navigated", {
@@ -350,11 +427,17 @@ $(async function () {
         const locale = getCurrentLocale();
         const resolvedTitle = resolveLocalizedText(route.title, locale);
         updatePageTitle(resolvedTitle, appName);
-        updateSeoTags(route, appName, isNotFound, locale);
+        if (enableSeo && route.seo !== false) {
+            updateSeoTags(route, appName, isNotFound, locale);
+        }
 
         $app.html(html);
-        if (i18nModule && $app[0]) {
-            i18nModule.applyTranslations($app[0]);
+        if (enableI18n && $app[0] && $app[0].querySelector("[data-i18n], [data-i18n-attr]")) {
+            const loadedI18n = await getI18nModule();
+            if (renderId !== currentRenderId) {
+                return;
+            }
+            loadedI18n?.applyTranslations($app[0]);
         }
         updatePageScript(route.script);
         updatePageStyle(route.style);
@@ -368,9 +451,8 @@ $(async function () {
 
     // ロケール変更時に現在のルートタイトルと SEO タグを再反映
     window.addEventListener("lunanthus:locale-changed", async () => {
-        const path = location.pathname;
-        const matchedRoute = routes.default.find(r => r.path === path);
-        const route = matchedRoute ?? routes.default.find(r => r.path === "*");
+        const { matchedRoute, notFoundRoute } = resolveRoutes(location.pathname);
+        const route = matchedRoute ?? notFoundRoute;
         if (!route) {
             return;
         }
@@ -378,7 +460,9 @@ $(async function () {
         const locale = getCurrentLocale();
         const resolvedTitle = resolveLocalizedText(route.title, locale);
         updatePageTitle(resolvedTitle, appName);
-        updateSeoTags(route, appName, !matchedRoute, locale);
+        if (enableSeo && route.seo !== false) {
+            updateSeoTags(route, appName, !matchedRoute, locale);
+        }
     });
 
     // popstate（ブラウザの戻る・進む）で再描画
@@ -392,7 +476,7 @@ $(async function () {
         if (href && $target.prop("origin") === location.origin) {
             const pathname = new URL(href, location.origin).pathname;
 
-            if (routes.default.some(r => r.path === pathname)) {
+            if (resolveRoutes(pathname).matchedRoute) {
                 event.preventDefault();
                 history.pushState(null, "", pathname);
                 renderPage();

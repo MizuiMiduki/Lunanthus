@@ -87,7 +87,7 @@ fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
 // 静的アセット・設定ファイルを出力先へコピー
-for (const entry of ["lunanthus", "pages", ".htaccess", "robots.txt", "sitemap.xml"]) {
+for (const entry of ["lunanthus", "pages", ".htaccess", "robots.txt", "sitemap.xml", "llms.txt"]) {
     const src = path.resolve(rootDir, entry);
     if (fs.existsSync(src)) {
         fs.cpSync(src, path.join(outDir, entry), { recursive: true });
@@ -156,7 +156,7 @@ for (const route of routes) {
 
     let html = indexTemplate
         .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(fullTitle)}</title>`)
-        .replace(/<div\s+id=["']app["'][^>]*>[\s\S]*?<\/div>/i, `<div id="app">${pageHtml}</div>`)
+        .replace(/<(div|main)\s+id=["']app["'][^>]*>[\s\S]*?<\/\1>/i, `<$1 id="app">${pageHtml}</$1>`)
         .replace(/<\/head>/i, `    ${headTags.join("\n    ")}\n</head>`);
 
     if (route.script) {
