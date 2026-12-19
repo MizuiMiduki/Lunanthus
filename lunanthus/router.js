@@ -330,13 +330,40 @@ $(async function () {
         }
     };
 
+    /**
+     * パス末尾のスラッシュを正規化する（"/" 以外）
+     *
+     * @param {string} pathname
+     * @returns {string}
+     */
+    const normalizePath = (pathname) => {
+        if (!pathname || pathname === "/") {
+            return "/";
+        }
+        return pathname.replace(/\/+$/, "") || "/";
+    };
+
+    /**
+     * パスに一致するルートと 404 ルートを解決する
+     *
+     * @param {string} pathname
+     * @returns {{ matchedRoute: LunanthusRoute | undefined; notFoundRoute: LunanthusRoute | undefined }}
+     */
+    const resolveRoutes = (pathname) => {
+        const normalized = normalizePath(pathname);
+        const matchedRoute = routes.default.find(
+            (r) => r.path !== "*" && normalizePath(r.path) === normalized
+        );
+        const notFoundRoute = routes.default.find((r) => r.path === "*");
+        return { matchedRoute, notFoundRoute };
+    };
+
     const renderPage = async () => {
         const renderId = ++currentRenderId;
         window.scrollTo(0, 0);
 
-        const path = location.pathname;
-        const matchedRoute = routes.default.find(r => r.path === path);
-        const notFoundRoute = routes.default.find(r => r.path === "*");
+        const path = normalizePath(location.pathname);
+        const { matchedRoute, notFoundRoute } = resolveRoutes(path);
         const route = matchedRoute ?? notFoundRoute;
         const isNotFound = !matchedRoute;
 
@@ -390,9 +417,8 @@ $(async function () {
 
     // ロケール変更時に現在のルートタイトルと SEO タグを再反映
     window.addEventListener("lunanthus:locale-changed", async () => {
-        const path = location.pathname;
-        const matchedRoute = routes.default.find(r => r.path === path);
-        const route = matchedRoute ?? routes.default.find(r => r.path === "*");
+        const { matchedRoute, notFoundRoute } = resolveRoutes(location.pathname);
+        const route = matchedRoute ?? notFoundRoute;
         if (!route) {
             return;
         }
@@ -416,7 +442,7 @@ $(async function () {
         if (href && $target.prop("origin") === location.origin) {
             const pathname = new URL(href, location.origin).pathname;
 
-            if (routes.default.some(r => r.path === pathname)) {
+            if (resolveRoutes(pathname).matchedRoute) {
                 event.preventDefault();
                 history.pushState(null, "", pathname);
                 renderPage();
