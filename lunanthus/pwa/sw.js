@@ -5,9 +5,16 @@ if (typeof window !== "undefined") {
             document.currentScript instanceof HTMLScriptElement && document.currentScript.src
                 ? document.currentScript.src
                 : "/lunanthus/pwa/sw.js";
-        navigator.serviceWorker.register(swUrl).catch((error) => {
-            console.error("Service Worker registration failed:", error);
-        });
+        const registerSw = () => {
+            navigator.serviceWorker.register(swUrl).catch((error) => {
+                console.error("Service Worker registration failed:", error);
+            });
+        };
+        if (document.readyState === "complete") {
+            registerSw();
+        } else {
+            window.addEventListener("load", registerSw, { once: true });
+        }
     }
 } else {
     const CACHE_PREFIX = "app-cache-";
