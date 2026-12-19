@@ -17,7 +17,45 @@ jobs:
 
       - name: Start static server
         run: |
-          python3 -m http.server 4173 &
+          node - <<'EOF' &
+          const http = require("node:http");
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const zlib = require("node:zlib");
+          const mime = {
+            ".html": "text/html; charset=utf-8",
+            ".js": "application/javascript; charset=utf-8",
+            ".mjs": "application/javascript; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".json": "application/json; charset=utf-8",
+            ".png": "image/png",
+            ".svg": "image/svg+xml",
+            ".txt": "text/plain; charset=utf-8",
+            ".xml": "application/xml; charset=utf-8"
+          };
+          const root = process.cwd();
+          http.createServer((req, res) => {
+            const reqPath = (req.url || "/").split("?")[0];
+            let filePath = path.join(root, reqPath === "/" ? "index.html" : reqPath);
+            if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+              filePath = path.join(root, "index.html");
+            }
+            const ext = path.extname(filePath);
+            const data = fs.readFileSync(filePath);
+            const headers = {
+              "Content-Type": mime[ext] || "application/octet-stream",
+              "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=31536000"
+            };
+            if (/\.(html|js|mjs|css|json|svg|txt|xml)$/.test(ext) && (req.headers["accept-encoding"] || "").includes("gzip")) {
+              headers["Content-Encoding"] = "gzip";
+              res.writeHead(200, headers);
+              res.end(zlib.gzipSync(data));
+            } else {
+              res.writeHead(200, headers);
+              res.end(data);
+            }
+          }).listen(4173, "127.0.0.1");
+          EOF
           echo $! > server.pid
           for i in $(seq 1 20); do
             if curl -sf http://localhost:4173/ >/dev/null; then
