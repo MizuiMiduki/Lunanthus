@@ -125,10 +125,11 @@ test("CLI scripts: sitemap / llms / prerender / indexnow が正常に実行で�
     }
 });
 
-test("route-utils.mjs: 動的ルート(:param)の paths 展開が動作する", async () => {
+test("route-utils.mjs: 動的ルート(:param)の paths 展開と redirect 除外が動作する", async () => {
     const { expandRoutes } = await import(pathToFileURL(path.join(rootDir, "lunanthus/spa/route-utils.mjs")).href);
     const expanded = expandRoutes([
         { path: "/", file: "/pages/html/home/home.html" },
+        { path: "/old", redirect: "/about" },
         { path: "/posts/:id", file: "/pages/html/post.html", paths: ["/posts/1", "/posts/2"] },
         { path: "/users/:id", file: "/pages/html/user.html" },
         { path: "*", file: "/pages/html/404.html" }
@@ -138,4 +139,31 @@ test("route-utils.mjs: 動的ルート(:param)の paths 展開が動作する", 
         expanded.map((r) => r.path),
         ["/", "/posts/1", "/posts/2"]
     );
+});
+
+test("spa.js: getQueryParams と getParams が安全に動作する", async () => {
+    const spa = await import(pathToFileURL(path.join(rootDir, "lunanthus/spa/spa.js")).href);
+    assert.deepEqual(spa.getQueryParams("?tab=docs&lang=ja"), { tab: "docs", lang: "ja" });
+    assert.deepEqual(spa.getParams(), {});
+});
+
+test("prerender.mjs: カスタム404(*)ルートがある場合に404.htmlを生成する", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lunanthus-404-test-"));
+    try {
+        for (const entry of ["index.html", "lunanthus", "pages"]) {
+            fs.cpSync(path.join(rootDir, entry), path.join(tmpDir, entry), { recursive: true });
+        }
+        fs.writeFileSync(path.join(tmpDir, "pages/html/404.html"), "<h1>Custom 404</h1>\n", "utf-8");
+        fs.writeFileSync(
+            path.join(tmpDir, "lunanthus/routes.js"),
+            'export default [\n  { path: "/", file: "/pages/html/home/home.html" },\n  { path: "*", title: "Not Found", file: "/pages/html/404.html" }\n];\n',
+            "utf-8"
+        );
+        execFileSync(process.execPath, ["lunanthus/spa/prerender.mjs", "https://example.com", "dist"], { cwd: tmpDir });
+        const notFoundHtml = fs.readFileSync(path.join(tmpDir, "dist/404.html"), "utf-8");
+        assert.ok(notFoundHtml.includes("<main id=\"app\"><h1>Custom 404</h1>"));
+        assert.ok(notFoundHtml.includes('<meta name="robots" content="noindex">'));
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
 });
