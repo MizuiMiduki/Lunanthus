@@ -28,17 +28,27 @@ const currentScriptSrc = currentScriptEl ? currentScriptEl.src : null;
 
 const enableSeo = currentScriptEl?.dataset.seo !== "false";
 const enableI18n = currentScriptEl?.dataset.i18n !== "false";
+const enableFocusManagement = currentScriptEl?.dataset.focus !== "false";
+
+/** @type {Record<string, string>} */
+let currentRouteParams = {};
 
 /**
  * Wappalyzer 等がフレームワークとバージョンを検出できるようメタ情報を公開する
  */
 const exposeLunanthusMetadata = () => {
     if (typeof window !== "undefined" && !Object.prototype.hasOwnProperty.call(window, "Lunanthus")) {
+        const metadata = {};
+        Object.defineProperties(metadata, {
+            name: { value: "Lunanthus", enumerable: true },
+            version: { value: LUNANTHUS_VERSION, enumerable: true },
+            params: {
+                get: () => ({ ...currentRouteParams }),
+                enumerable: true
+            }
+        });
         Object.defineProperty(window, "Lunanthus", {
-            value: Object.freeze({
-                name: "Lunanthus",
-                version: LUNANTHUS_VERSION
-            }),
+            value: Object.freeze(metadata),
             enumerable: true
         });
     }
@@ -112,6 +122,7 @@ $(async function () {
     /** @type {{ name: string; version: string } | null} */
     let cachedManifestInfo = null;
     let currentRenderId = 0;
+    let hasNavigatedOnce = false;
     const defaultDescription =
         typeof document !== "undefined"
             ? document.head.querySelector('meta[name="description"]')?.getAttribute("content") ?? null
@@ -412,18 +423,80 @@ $(async function () {
     };
 
     /**
-     * パスに一致するルートと 404 ルートを解決する
+     * 動的ルートパターン（例: /posts/:id）を実パスにマッチしパラメータを抽出する
+     *
+     * @param {string} routePath
+     * @param {string} actualPath
+     * @returns {Record<string, string> | null}
+     */
+    const matchRoutePattern = (routePath, actualPath) => {
+        const patternParts = normalizePath(routePath).split("/").filter(Boolean);
+        const actualParts = normalizePath(actualPath).split("/").filter(Boolean);
+
+        if (patternParts.length !== actualParts.length) {
+            return null;
+        }
+
+        /** @type {Record<string, string>} */
+        const params = {};
+        for (let i = 0; i < patternParts.length; i += 1) {
+            const patternPart = patternParts[i];
+            const actualPart = actualParts[i];
+            if (patternPart.startsWith(":") && patternPart.length > 1) {
+                const key = patternPart.slice(1);
+                try {
+                    params[key] = decodeURIComponent(actualPart);
+                } catch (error) {
+                    params[key] = actualPart;
+                }
+            } else if (patternPart !== actualPart) {
+                return null;
+            }
+        }
+        return params;
+    };
+
+    /**
+     * パスに一致するルートと 404 ルートを解決する（完全一致優先、次に :param 動的ルート）
      *
      * @param {string} pathname
-     * @returns {{ matchedRoute: LunanthusRoute | undefined; notFoundRoute: LunanthusRoute | undefined }}
+     * @returns {{ matchedRoute: LunanthusRoute | undefined; notFoundRoute: LunanthusRoute | undefined; params: Record<string, string> }}
      */
     const resolveRoutes = (pathname) => {
         const normalized = normalizePath(pathname);
-        const matchedRoute = routes.default.find(
+        const notFoundRoute = routes.default.find((r) => r.path === "*");
+
+        const exactMatch = routes.default.find(
             (r) => r.path !== "*" && normalizePath(r.path) === normalized
         );
-        const notFoundRoute = routes.default.find((r) => r.path === "*");
-        return { matchedRoute, notFoundRoute };
+        if (exactMatch) {
+            return { matchedRoute: exactMatch, notFoundRoute, params: {} };
+        }
+
+        for (const candidate of routes.default) {
+            if (candidate.path === "*" || !candidate.path.includes(":")) {
+                continue;
+            }
+            const params = matchRoutePattern(candidate.path, normalized);
+            if (params) {
+                return { matchedRoute: candidate, notFoundRoute, params };
+            }
+        }
+
+        return { matchedRoute: undefined, notFoundRoute, params: {} };
+    };
+
+    /**
+     * 画面遷移後に #app へフォーカスを移動する（初回ロード時は除外）
+     */
+    const moveFocusToApp = () => {
+        if (hasNavigatedOnce && enableFocusManagement && $app[0]) {
+            if (!$app[0].hasAttribute("tabindex")) {
+                $app[0].setAttribute("tabindex", "-1");
+            }
+            $app[0].focus({ preventScroll: true });
+        }
+        hasNavigatedOnce = true;
     };
 
     const renderPage = async () => {
@@ -431,7 +504,7 @@ $(async function () {
         window.scrollTo(0, 0);
 
         const path = normalizePath(location.pathname);
-        const { matchedRoute, notFoundRoute } = resolveRoutes(path);
+        const { matchedRoute, notFoundRoute, params } = resolveRoutes(path);
         const route = matchedRoute ?? notFoundRoute;
         const isNotFound = !matchedRoute;
 
@@ -440,14 +513,16 @@ $(async function () {
             if (renderId !== currentRenderId) {
                 return;
             }
+            currentRouteParams = {};
             updatePageTitle("404 Not Found", appName);
             if (enableSeo) {
                 updateSeoTags(null, appName, true, getCurrentLocale());
             }
             $app.html("<h1>404<br>Not Found</h1>");
+            moveFocusToApp();
             window.dispatchEvent(
                 new CustomEvent("lunanthus:navigated", {
-                    detail: { path, route: null, isNotFound: true }
+                    detail: { path, route: null, isNotFound: true, params: {} }
                 })
             );
             return;
@@ -462,6 +537,7 @@ $(async function () {
             return;
         }
 
+        currentRouteParams = params;
         const locale = getCurrentLocale();
         const resolvedTitle = resolveLocalizedText(route.title, locale);
         updatePageTitle(resolvedTitle, manifestInfo.name);
@@ -479,10 +555,11 @@ $(async function () {
         }
         updatePageScript(route.script, manifestInfo.version);
         updatePageStyle(route.style, manifestInfo.version);
+        moveFocusToApp();
 
         window.dispatchEvent(
             new CustomEvent("lunanthus:navigated", {
-                detail: { path, route, isNotFound }
+                detail: { path, route, isNotFound, params: { ...params } }
             })
         );
     };
