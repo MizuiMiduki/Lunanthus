@@ -12,7 +12,7 @@ This repository is **Lunanthus**, a lightweight Vanilla JS + jQuery framework an
   - `robots.txt`, `llms.txt`: Crawler and LLM guidance files.
 - **Framework core files** (overwritten when running `bash lunanthus/about/lunanthus_update.sh`):
   - `lunanthus/router.js`
-  - `lunanthus/spa/` (`spa.js`, `i18n.js`, `generate-sitemap.mjs`, `prerender.mjs`, `generate-llms.mjs`, `indexnow.mjs`)
+  - `lunanthus/spa/` (`spa.js`, `i18n.js`, `dev-server.mjs`, `new-page.mjs`, `generate-sitemap.mjs`, `prerender.mjs`, `generate-llms.mjs`, `indexnow.mjs`)
   - `lunanthus/pwa/sw.js`
   - `lunanthus/about/lunanthus_about.json`
   - Avoid modifying core files when building a site from this template unless intentionally customizing the framework.
@@ -20,7 +20,7 @@ This repository is **Lunanthus**, a lightweight Vanilla JS + jQuery framework an
 ## Route Definition (`lunanthus/routes.js`)
 
 Each route object supports:
-- `path`: `string` (use `"*"` for a custom 404 page)
+- `path`: `string` (use `"*"` for a custom 404 page; supports `:param` dynamic segments like `"/posts/:id"`)
 - `file`: `string` (HTML fragment path, e.g. `"/pages/html/home/home.html"`)
 - `title?`: `string | Record<string, string> | null` (supports localized map like `{ ja: "...", en: "..." }`)
 - `description?`: `string | Record<string, string> | null`
@@ -30,6 +30,9 @@ Each route object supports:
 
 ## Commands
 
+- `npm run dev`: Start the built-in Node SPA development server (`http://localhost:4173/`).
+- `npm test`: Run `node --test` (validates `routes.js`, file existence, `i18n.js`, and CLI generators).
+- `npm run new-page -- /contact [--with-js] [--with-css] [--title="Contact"]`: Scaffold a new page under `pages/`.
 - `npm run type-check`: Run `tsc --noEmit` (`tsconfig.json` enforces `checkJs: true` and `strict: true` on all `.js` files).
 - `npm run sitemap -- https://example.com`: Generate `sitemap.xml` from `lunanthus/routes.js`.
 - `npm run llms -- https://example.com`: Generate `llms.txt` from `lunanthus/routes.js` and `manifest.json`.
