@@ -10,7 +10,7 @@ export function expandRoutes(routes, filterFn) {
     const expanded = [];
 
     for (const route of routes) {
-        if (!route || typeof route.path !== "string" || route.path === "*") {
+        if (!route || typeof route.path !== "string" || route.path === "*" || route.redirect) {
             continue;
         }
         if (filterFn && !filterFn(route)) {
