@@ -97,6 +97,23 @@ test("CLI scripts: sitemap / llms / prerender / indexnow が正常に実行で�
         );
         assert.ok(dryRunOut.includes('"host": "example.com"'));
         assert.ok(dryRunOut.includes('"https://example.com/about"'));
+
+        execFileSync(
+            process.execPath,
+            ["lunanthus/spa/new-page.mjs", "/contact", "--with-js", "--with-css", "--title=Contact"],
+            { cwd: tmpDir }
+        );
+        assert.ok(fs.existsSync(path.join(tmpDir, "pages/html/contact/contact.html")));
+        assert.ok(fs.existsSync(path.join(tmpDir, "pages/js/contact/index.js")));
+        assert.ok(fs.existsSync(path.join(tmpDir, "pages/css/contact/style.css")));
+
+        execFileSync(process.execPath, ["lunanthus/spa/bump-version.mjs", "9.9.9"], { cwd: tmpDir });
+        const bumpedManifest = JSON.parse(fs.readFileSync(path.join(tmpDir, "lunanthus/pwa/manifest.json"), "utf-8"));
+        const bumpedAbout = JSON.parse(fs.readFileSync(path.join(tmpDir, "lunanthus/about/lunanthus_about.json"), "utf-8"));
+        assert.equal(bumpedManifest.version, "9.9.9");
+        assert.equal(bumpedAbout.version, "9.9.9");
+        assert.ok(fs.readFileSync(path.join(tmpDir, "lunanthus/router.js"), "utf-8").includes('LUNANTHUS_VERSION = "9.9.9"'));
+        assert.ok(fs.readFileSync(path.join(tmpDir, "index.html"), "utf-8").includes('content="Lunanthus 9.9.9"'));
     } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
     }
