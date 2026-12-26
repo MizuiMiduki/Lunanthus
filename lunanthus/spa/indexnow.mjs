@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { expandRoutes } from "./route-utils.mjs";
 
 const args = process.argv.slice(2);
 const flags = new Set(args.filter((arg) => arg.startsWith("--")));
@@ -37,16 +38,10 @@ if (writeKeyFile) {
 const routesModule = await import(pathToFileURL(path.resolve(rootDir, "lunanthus/routes.js")).href);
 const routes = Array.isArray(routesModule.default) ? routesModule.default : [];
 
-const urlList = routes
-    .filter(
-        (route) =>
-            route &&
-            typeof route.path === "string" &&
-            route.path !== "*" &&
-            route.noindex !== true &&
-            route.indexnow !== false
-    )
-    .map((route) => new URL(route.path.replace(/^\/+/, ""), baseUrl).href);
+const urlList = expandRoutes(
+    routes,
+    (route) => route.noindex !== true && route.indexnow !== false
+).map((route) => new URL(route.path.replace(/^\/+/, ""), baseUrl).href);
 
 if (urlList.length === 0) {
     console.log("No URLs to submit.");

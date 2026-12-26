@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { expandRoutes } from "./route-utils.mjs";
 
 const rawBaseUrl = process.argv[2] || process.env.SITE_URL || "";
 
@@ -49,13 +50,9 @@ function getLastMod(filePath) {
 const routesModule = await import(pathToFileURL(routesPath).href);
 const routes = Array.isArray(routesModule.default) ? routesModule.default : [];
 
-const targetRoutes = routes.filter(
-    (route) =>
-        route &&
-        typeof route.path === "string" &&
-        route.path !== "*" &&
-        route.sitemap !== false &&
-        route.noindex !== true
+const targetRoutes = expandRoutes(
+    routes,
+    (route) => route.sitemap !== false && route.noindex !== true
 );
 
 const hasAlternates = targetRoutes.some(

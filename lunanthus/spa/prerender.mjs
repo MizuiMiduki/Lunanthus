@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { expandRoutes } from "./route-utils.mjs";
 
 const rawBaseUrl = process.argv[2] || process.env.SITE_URL || "";
 const outDirArg = process.argv[3] || process.env.OUT_DIR || "dist";
@@ -96,10 +97,9 @@ for (const entry of ["lunanthus", "pages", ".htaccess", "robots.txt", "sitemap.x
 
 let renderedCount = 0;
 
-for (const route of routes) {
-    if (!route || typeof route.path !== "string" || route.path === "*" || route.prerender === false) {
-        continue;
-    }
+const targetRoutes = expandRoutes(routes, (route) => route.prerender !== false);
+
+for (const route of targetRoutes) {
 
     const pageFile = path.resolve(rootDir, String(route.file || "").replace(/^\/+/, ""));
     if (!fs.existsSync(pageFile)) {
