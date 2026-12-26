@@ -91,15 +91,44 @@ const resolveLunanthusUrl = (relativePath, fallbackPath) => {
 };
 
 const routesPromise = import(resolveLunanthusUrl("./routes.js", "/lunanthus/routes.js"));
+const corePromise = import(resolveLunanthusUrl("./spa/router-core.mjs", "/lunanthus/spa/router-core.mjs"));
 
-$(async function () {
+/**
+ * DOM 構築完了後にコールバックを実行する（jQuery 非依存）
+ *
+ * @param {() => Promise<void>} callback
+ */
+const onDomReady = (callback) => {
+    if (document.readyState === "loading") {
+        document.addEventListener(
+            "DOMContentLoaded",
+            () => {
+                void callback();
+            },
+            { once: true }
+        );
+    } else {
+        void callback();
+    }
+};
+
+onDomReady(async () => {
     /** @type {{ default: LunanthusRoute[] }} */
     const routes = await routesPromise;
+    /**
+     * @type {{
+     *   normalizePath: (p: string) => string;
+     *   resolveRoutes: (r: LunanthusRoute[], p: string) => { matchedRoute: LunanthusRoute | undefined; notFoundRoute: LunanthusRoute | undefined; params: Record<string, string> };
+     *   resolveLocalizedText: (v: string | Record<string, string> | null | undefined, l: string) => string | null;
+     *   appendVersionQuery: (a: string, v: string) => string;
+     * }}
+     */
+    const core = await corePromise;
     /** @type {{ getLocale: () => string; applyTranslations: (root?: ParentNode) => void } | null} */
     let i18nModule = null;
     /** @type {Promise<{ getLocale: () => string; applyTranslations: (root?: ParentNode) => void } | null> | null} */
     let i18nLoadPromise = null;
-    const $app = $("#app");
+    const appEl = document.getElementById("app");
 
     /**
      * 必要な場合のみ i18n モジュールを遅延読み込みする
@@ -178,31 +207,6 @@ $(async function () {
             return navigator.language;
         }
         return "ja";
-    };
-
-    /**
-     * 文字列またはロケール別オブジェクトからテキストを解決する
-     *
-     * @param {string | Record<string, string> | null | undefined} value
-     * @param {string} locale
-     * @returns {string | null}
-     */
-    const resolveLocalizedText = (value, locale) => {
-        if (typeof value === "string") {
-            return value;
-        }
-        if (value && typeof value === "object") {
-            const baseLocale = locale.split(/[-_]/)[0];
-            if (typeof value[locale] === "string") {
-                return value[locale];
-            }
-            if (typeof value[baseLocale] === "string") {
-                return value[baseLocale];
-            }
-            const firstValue = Object.values(value).find((val) => typeof val === "string");
-            return firstValue ?? null;
-        }
-        return null;
     };
 
     /**
@@ -289,13 +293,13 @@ $(async function () {
      * @param {string} locale
      */
     const updateSeoTags = (route, appName, isNotFound, locale) => {
-        const pageTitle = route ? resolveLocalizedText(route.title, locale) : "404 Not Found";
+        const pageTitle = route ? core.resolveLocalizedText(route.title, locale) : "404 Not Found";
         const fullTitle =
             appName && pageTitle ? `${pageTitle} - ${appName}` : pageTitle || appName || document.title;
 
         const description =
             route && route.description !== undefined
-                ? resolveLocalizedText(route.description, locale)
+                ? core.resolveLocalizedText(route.description, locale)
                 : isNotFound
                     ? null
                     : defaultDescription;
@@ -355,19 +359,7 @@ $(async function () {
     };
 
     /**
-     * アセット URL にバージョンベースのキャッシュバスターを付与する
-     *
-     * @param {string} assetPath
-     * @param {string} version
-     * @returns {string}
-     */
-    const appendVersionQuery = (assetPath, version) => {
-        const sep = assetPath.includes("?") ? "&" : "?";
-        return `${assetPath}${sep}v=${encodeURIComponent(version)}`;
-    };
-
-    /**
-     * スクリプトの動的読み込み（type="module" 対応・jQuery の同期 XHR を回避）
+     * スクリプトの動的読み込み（type="module" 対応・同期 XHR を回避）
      *
      * @param {string | undefined} scriptPath
      * @param {string} version
@@ -380,7 +372,7 @@ $(async function () {
         }
 
         const script = document.createElement("script");
-        script.src = appendVersionQuery(scriptPath, version);
+        script.src = core.appendVersionQuery(scriptPath, version);
         script.type = "module";
         script.charset = "UTF-8";
         document.body.appendChild(script);
@@ -392,12 +384,11 @@ $(async function () {
      * @param {string} html
      */
     const renderHtmlIntoApp = (html) => {
-        const container = $app[0];
-        if (!container) {
+        if (!appEl) {
             return;
         }
-        container.innerHTML = html;
-        container.querySelectorAll("script").forEach((oldScript) => {
+        appEl.innerHTML = html;
+        appEl.querySelectorAll("script").forEach((oldScript) => {
             const newScript = document.createElement("script");
             for (const attr of Array.from(oldScript.attributes)) {
                 newScript.setAttribute(attr.name, attr.value);
@@ -414,7 +405,7 @@ $(async function () {
      * @param {string} version
      */
     const updatePageStyle = (stylePath, version) => {
-        $("link[rel='stylesheet'][title='Style']").remove();
+        document.querySelectorAll("link[rel='stylesheet'][title='Style']").forEach((el) => el.remove());
 
         if (stylePath === null) {
             // 明示的にスタイルシートが無い場合は何もしない
@@ -422,105 +413,27 @@ $(async function () {
         }
 
         if (stylePath) {
-            const $style = $("<link>").attr({
-                rel: "stylesheet",
-                href: appendVersionQuery(stylePath, version),
-                type: "text/css",
-                title: "Style"
-            });
-            $("head").append($style);
+            const link = document.createElement("link");
+            link.rel = "stylesheet";
+            link.href = core.appendVersionQuery(stylePath, version);
+            link.type = "text/css";
+            link.title = "Style";
+            document.head.appendChild(link);
         } else {
             // route.style が無い場合はすべてのstylesheetを削除
-            $("link[rel='stylesheet']").remove();
+            document.querySelectorAll("link[rel='stylesheet']").forEach((el) => el.remove());
         }
-    };
-
-    /**
-     * パス末尾のスラッシュを正規化する（"/" 以外）
-     *
-     * @param {string} pathname
-     * @returns {string}
-     */
-    const normalizePath = (pathname) => {
-        if (!pathname || pathname === "/") {
-            return "/";
-        }
-        return pathname.replace(/\/+$/, "") || "/";
-    };
-
-    /**
-     * 動的ルートパターン（例: /posts/:id）を実パスにマッチしパラメータを抽出する
-     *
-     * @param {string} routePath
-     * @param {string} actualPath
-     * @returns {Record<string, string> | null}
-     */
-    const matchRoutePattern = (routePath, actualPath) => {
-        const patternParts = normalizePath(routePath).split("/").filter(Boolean);
-        const actualParts = normalizePath(actualPath).split("/").filter(Boolean);
-
-        if (patternParts.length !== actualParts.length) {
-            return null;
-        }
-
-        /** @type {Record<string, string>} */
-        const params = {};
-        for (let i = 0; i < patternParts.length; i += 1) {
-            const patternPart = patternParts[i];
-            const actualPart = actualParts[i];
-            if (patternPart.startsWith(":") && patternPart.length > 1) {
-                const key = patternPart.slice(1);
-                try {
-                    params[key] = decodeURIComponent(actualPart);
-                } catch (error) {
-                    params[key] = actualPart;
-                }
-            } else if (patternPart !== actualPart) {
-                return null;
-            }
-        }
-        return params;
-    };
-
-    /**
-     * パスに一致するルートと 404 ルートを解決する（完全一致優先、次に :param 動的ルート）
-     *
-     * @param {string} pathname
-     * @returns {{ matchedRoute: LunanthusRoute | undefined; notFoundRoute: LunanthusRoute | undefined; params: Record<string, string> }}
-     */
-    const resolveRoutes = (pathname) => {
-        const normalized = normalizePath(pathname);
-        const notFoundRoute = routes.default.find((r) => r.path === "*");
-
-        const exactMatch = routes.default.find(
-            (r) => r.path !== "*" && normalizePath(r.path) === normalized
-        );
-        if (exactMatch) {
-            return { matchedRoute: exactMatch, notFoundRoute, params: {} };
-        }
-
-        for (const candidate of routes.default) {
-            if (candidate.path === "*" || !candidate.path.includes(":")) {
-                continue;
-            }
-            const params = matchRoutePattern(candidate.path, normalized);
-            if (params) {
-                return { matchedRoute: candidate, notFoundRoute, params };
-            }
-        }
-
-        return { matchedRoute: undefined, notFoundRoute, params: {} };
     };
 
     /**
      * 画面遷移後に #app へフォーカスを移動する（初回ロード時は除外）
      */
     const moveFocusToApp = () => {
-        if (hasNavigatedOnce && enableFocusManagement && $app[0]) {
-            if (!$app[0].hasAttribute("tabindex")) {
-                $app[0].setAttribute("tabindex", "-1");
+        if (hasNavigatedOnce && enableFocusManagement && appEl) {
+            if (!appEl.hasAttribute("tabindex")) {
+                appEl.setAttribute("tabindex", "-1");
             }
-            $app[0].focus({ preventScroll: true });
+            appEl.focus({ preventScroll: true });
         }
         hasNavigatedOnce = true;
     };
@@ -556,7 +469,7 @@ $(async function () {
         if (!enableAriaCurrent) {
             return;
         }
-        const normalizedCurrent = normalizePath(currentPath);
+        const normalizedCurrent = core.normalizePath(currentPath);
         document.querySelectorAll("a[href]").forEach((anchor) => {
             const href = anchor.getAttribute("href");
             if (!href || href.startsWith("#")) {
@@ -567,11 +480,38 @@ $(async function () {
                 if (url.origin !== location.origin) {
                     return;
                 }
-                if (normalizePath(url.pathname) === normalizedCurrent) {
+                if (core.normalizePath(url.pathname) === normalizedCurrent) {
                     anchor.setAttribute("aria-current", "page");
                 } else {
                     anchor.removeAttribute("aria-current");
                 }
+            } catch (error) {
+                // 無効な URL は無視
+            }
+        });
+    };
+
+    /**
+     * target="_blank" の外部リンクに rel="noopener noreferrer" を自動補完する
+     *
+     * @param {ParentNode} root
+     */
+    const secureExternalLinks = (root) => {
+        root.querySelectorAll('a[target="_blank"][href]').forEach((anchor) => {
+            const href = anchor.getAttribute("href");
+            if (!href) {
+                return;
+            }
+            try {
+                const url = new URL(href, location.origin);
+                if (url.origin === location.origin) {
+                    return;
+                }
+                const existingRel = (anchor.getAttribute("rel") || "").split(/\s+/).filter(Boolean);
+                const relSet = new Set(existingRel.map((item) => item.toLowerCase()));
+                relSet.add("noopener");
+                relSet.add("noreferrer");
+                anchor.setAttribute("rel", Array.from(relSet).join(" "));
             } catch (error) {
                 // 無効な URL は無視
             }
@@ -648,13 +588,13 @@ $(async function () {
      * @param {boolean} busy
      */
     const setAppBusy = (busy) => {
-        if (!$app[0]) {
+        if (!appEl) {
             return;
         }
         if (busy) {
-            $app[0].setAttribute("aria-busy", "true");
+            appEl.setAttribute("aria-busy", "true");
         } else {
-            $app[0].removeAttribute("aria-busy");
+            appEl.removeAttribute("aria-busy");
         }
     };
 
@@ -714,8 +654,8 @@ $(async function () {
      */
     const renderPage = async (options = {}) => {
         const renderId = ++currentRenderId;
-        const path = normalizePath(location.pathname);
-        const { matchedRoute, notFoundRoute, params } = resolveRoutes(path);
+        const path = core.normalizePath(location.pathname);
+        const { matchedRoute, notFoundRoute, params } = core.resolveRoutes(routes.default, path);
         const route = matchedRoute ?? notFoundRoute;
         const isNotFound = !matchedRoute;
         const restoreScroll = Boolean(options.restoreScroll);
@@ -747,9 +687,12 @@ $(async function () {
                     updateSeoTags(null, appName, true, getCurrentLocale());
                 }
                 await runWithViewTransition(() => {
-                    $app.html("<h1>404<br>Not Found</h1>");
+                    if (appEl) {
+                        appEl.innerHTML = "<h1>404<br>Not Found</h1>";
+                    }
                 });
                 await loadIncludeFragments(document);
+                secureExternalLinks(document);
                 updateActiveLinks(path);
                 scrollToTargetOrTop(location.hash);
                 moveFocusToApp();
@@ -794,7 +737,7 @@ $(async function () {
             currentRouteParams = params;
             lastRenderedPath = path;
             const locale = getCurrentLocale();
-            const resolvedTitle = resolveLocalizedText(route.title, locale);
+            const resolvedTitle = core.resolveLocalizedText(route.title, locale);
             updatePageTitle(resolvedTitle, manifestInfo.name);
             if (enableSeo && route.seo !== false) {
                 updateSeoTags(route, manifestInfo.name, isNotFound, locale);
@@ -818,6 +761,7 @@ $(async function () {
             }
             updatePageScript(route.script, manifestInfo.version);
             updatePageStyle(route.style, manifestInfo.version);
+            secureExternalLinks(document);
             updateActiveLinks(path);
 
             const savedScroll = restoreScroll ? scrollPositions.get(currentHistoryKey) : undefined;
@@ -842,14 +786,14 @@ $(async function () {
 
     // ロケール変更時に現在のルートタイトルと SEO タグを再反映
     window.addEventListener("lunanthus:locale-changed", async () => {
-        const { matchedRoute, notFoundRoute } = resolveRoutes(location.pathname);
+        const { matchedRoute, notFoundRoute } = core.resolveRoutes(routes.default, location.pathname);
         const route = matchedRoute ?? notFoundRoute;
         if (!route) {
             return;
         }
         const { name: appName } = await getManifestInfo();
         const locale = getCurrentLocale();
-        const resolvedTitle = resolveLocalizedText(route.title, locale);
+        const resolvedTitle = core.resolveLocalizedText(route.title, locale);
         updatePageTitle(resolvedTitle, appName);
         if (enableSeo && route.seo !== false) {
             updateSeoTags(route, appName, !matchedRoute, locale);
@@ -857,11 +801,11 @@ $(async function () {
     });
 
     // popstate（ブラウザの戻る・進む）でスクロール復元付き再描画または同一パス内ハッシュ移動
-    $(window).on("popstate", () => {
+    window.addEventListener("popstate", () => {
         if (history.state && typeof history.state.__lunanthusKey === "number") {
             currentHistoryKey = history.state.__lunanthusKey;
         }
-        if (normalizePath(location.pathname) === lastRenderedPath && location.hash) {
+        if (core.normalizePath(location.pathname) === lastRenderedPath && location.hash) {
             scrollToTargetOrTop(location.hash);
             return;
         }
@@ -885,8 +829,12 @@ $(async function () {
             if (anchor.origin !== location.origin) {
                 return;
             }
-            const { matchedRoute } = resolveRoutes(anchor.pathname);
-            if (matchedRoute && matchedRoute.file && normalizePath(anchor.pathname) !== normalizePath(location.pathname)) {
+            const { matchedRoute } = core.resolveRoutes(routes.default, anchor.pathname);
+            if (
+                matchedRoute &&
+                matchedRoute.file &&
+                core.normalizePath(anchor.pathname) !== core.normalizePath(location.pathname)
+            ) {
                 prefetchRouteHtml(matchedRoute.file);
             }
         };
@@ -896,41 +844,58 @@ $(async function () {
     }
 
     // 内部リンクのクリックをインターセプト（SPA風ナビゲーション + 同一ページ内アンカー対応）
-    $("body").on("click", "a", function (event) {
-        const $target = $(this);
-        const href = $target.attr("href");
-        if (!href) {
+    document.addEventListener("click", (event) => {
+        if (
+            event.defaultPrevented ||
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey
+        ) {
+            return;
+        }
+        const target = event.target;
+        if (!(target instanceof Element)) {
+            return;
+        }
+        const anchor = target.closest("a[href]");
+        if (!(anchor instanceof HTMLAnchorElement)) {
+            return;
+        }
+        if (anchor.target && anchor.target.toLowerCase() !== "_self") {
+            return;
+        }
+        if (anchor.hasAttribute("download") || anchor.origin !== location.origin) {
             return;
         }
 
-        if ($target.prop("origin") === location.origin) {
-            const targetUrl = new URL(href, location.origin);
-            const targetPath = normalizePath(targetUrl.pathname);
+        const targetUrl = new URL(anchor.href, location.origin);
+        const targetPath = core.normalizePath(targetUrl.pathname);
 
-            if (targetPath === normalizePath(location.pathname) && targetUrl.hash) {
-                event.preventDefault();
-                saveCurrentScrollPosition();
-                currentHistoryKey = nextHistoryKey++;
-                history.pushState(
-                    { __lunanthusKey: currentHistoryKey },
-                    "",
-                    `${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`
-                );
-                scrollToTargetOrTop(targetUrl.hash);
-                return;
-            }
+        if (targetPath === core.normalizePath(location.pathname) && targetUrl.hash) {
+            event.preventDefault();
+            saveCurrentScrollPosition();
+            currentHistoryKey = nextHistoryKey++;
+            history.pushState(
+                { __lunanthusKey: currentHistoryKey },
+                "",
+                `${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`
+            );
+            scrollToTargetOrTop(targetUrl.hash);
+            return;
+        }
 
-            if (resolveRoutes(targetUrl.pathname).matchedRoute) {
-                event.preventDefault();
-                saveCurrentScrollPosition();
-                currentHistoryKey = nextHistoryKey++;
-                history.pushState(
-                    { __lunanthusKey: currentHistoryKey },
-                    "",
-                    `${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`
-                );
-                renderPage();
-            }
+        if (core.resolveRoutes(routes.default, targetUrl.pathname).matchedRoute) {
+            event.preventDefault();
+            saveCurrentScrollPosition();
+            currentHistoryKey = nextHistoryKey++;
+            history.pushState(
+                { __lunanthusKey: currentHistoryKey },
+                "",
+                `${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`
+            );
+            renderPage();
         }
     });
 
