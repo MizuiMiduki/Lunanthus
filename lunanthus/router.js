@@ -9,13 +9,14 @@
  *   alternates?: Record<string, string>;
  *   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
  *   path: string;
- *   file: string;
+ *   file?: string;
+ *   redirect?: string;
  *   script?: string;
  *   style?: string | null;
  * }} LunanthusRoute
  */
 
-const LUNANTHUS_VERSION = "1.9.0";
+const LUNANTHUS_VERSION = "1.10.0";
 
 /** @type {HTMLScriptElement | null} */
 const currentScriptEl =
@@ -709,7 +710,7 @@ $(async function () {
     };
 
     /**
-     * @param {{ restoreScroll?: boolean }} [options]
+     * @param {{ restoreScroll?: boolean; redirectDepth?: number }} [options]
      */
     const renderPage = async (options = {}) => {
         const renderId = ++currentRenderId;
@@ -718,10 +719,23 @@ $(async function () {
         const route = matchedRoute ?? notFoundRoute;
         const isNotFound = !matchedRoute;
         const restoreScroll = Boolean(options.restoreScroll);
+        const redirectDepth = options.redirectDepth ?? 0;
 
         setAppBusy(true);
         try {
-            if (!route) {
+            if (route && route.redirect && redirectDepth < 5) {
+                const targetUrl = new URL(route.redirect, location.origin);
+                if (targetUrl.origin !== location.origin) {
+                    location.replace(targetUrl.href);
+                    return;
+                }
+                const nextHref = `${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`;
+                history.replaceState(history.state, "", nextHref);
+                await renderPage({ ...options, redirectDepth: redirectDepth + 1 });
+                return;
+            }
+
+            if (!route || !route.file) {
                 const { name: appName } = await getManifestInfo();
                 if (renderId !== currentRenderId) {
                     return;
@@ -872,7 +886,7 @@ $(async function () {
                 return;
             }
             const { matchedRoute } = resolveRoutes(anchor.pathname);
-            if (matchedRoute && normalizePath(anchor.pathname) !== normalizePath(location.pathname)) {
+            if (matchedRoute && matchedRoute.file && normalizePath(anchor.pathname) !== normalizePath(location.pathname)) {
                 prefetchRouteHtml(matchedRoute.file);
             }
         };

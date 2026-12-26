@@ -21,7 +21,8 @@ This repository is **Lunanthus**, a lightweight Vanilla JS + jQuery framework an
 
 Each route object supports:
 - `path`: `string` (use `"*"` for a custom 404 page; supports `:param` dynamic segments like `"/posts/:id"`)
-- `file`: `string` (HTML fragment path, e.g. `"/pages/html/home/home.html"`)
+- `file?`: `string` (HTML fragment path, e.g. `"/pages/html/home/home.html"`)
+- `redirect?`: `string` (redirect target URL/path instead of rendering `file`)
 - `title?`: `string | Record<string, string> | null` (supports localized map like `{ ja: "...", en: "..." }`)
 - `description?`: `string | Record<string, string> | null`
 - `script?`: `string` (loaded as `<script type="module">`)

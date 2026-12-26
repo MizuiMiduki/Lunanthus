@@ -5,6 +5,15 @@ if (typeof window !== "undefined") {
             document.currentScript instanceof HTMLScriptElement && document.currentScript.src
                 ? document.currentScript.src
                 : "/lunanthus/pwa/sw.js";
+        const hadController = Boolean(navigator.serviceWorker.controller);
+        let updateNotified = false;
+        navigator.serviceWorker.addEventListener("controllerchange", () => {
+            if (!hadController || updateNotified) {
+                return;
+            }
+            updateNotified = true;
+            window.dispatchEvent(new CustomEvent("lunanthus:sw-updated"));
+        });
         const registerSw = () => {
             navigator.serviceWorker.register(swUrl).catch((error) => {
                 console.error("Service Worker registration failed:", error);
@@ -28,6 +37,35 @@ if (typeof window !== "undefined") {
      */
     const getManifestUrl = () => {
         return new URL("./manifest.json", self.location.href).href;
+    };
+
+    /**
+     * オフライン起動用の基本 App Shell URL 一覧を返す
+     *
+     * @returns {string[]}
+     */
+    const getAppShellUrls = () => {
+        return [
+            new URL("../../", self.location.href).href,
+            new URL("../../index.html", self.location.href).href,
+            new URL("../router.js", self.location.href).href,
+            new URL("../routes.js", self.location.href).href,
+            getManifestUrl()
+        ];
+    };
+
+    /**
+     * App Shell を現在のバージョンキャッシュへプリキャッシュする
+     *
+     * @returns {Promise<void>}
+     */
+    const precacheAppShell = async () => {
+        try {
+            const cache = await caches.open(CACHE_NAME);
+            await Promise.allSettled(getAppShellUrls().map((url) => cache.add(url)));
+        } catch (error) {
+            // プリキャッシュ失敗時は通常どおり継続
+        }
     };
 
     /**
@@ -91,6 +129,14 @@ if (typeof window !== "undefined") {
             if (cachedResponse) {
                 return cachedResponse;
             }
+            if (request.mode === "navigate") {
+                const shellFallback =
+                    (await caches.match(new URL("../../index.html", self.location.href).href)) ||
+                    (await caches.match(new URL("../../", self.location.href).href));
+                if (shellFallback) {
+                    return shellFallback;
+                }
+            }
             throw error;
         }
     };
@@ -99,6 +145,7 @@ if (typeof window !== "undefined") {
         event.waitUntil(
             (async () => {
                 await syncCacheVersion();
+                await precacheAppShell();
                 self.skipWaiting();
             })()
         );

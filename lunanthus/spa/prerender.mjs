@@ -97,32 +97,40 @@ for (const entry of ["lunanthus", "pages", ".htaccess", "robots.txt", "sitemap.x
 
 let renderedCount = 0;
 
-const targetRoutes = expandRoutes(routes, (route) => route.prerender !== false);
-
-for (const route of targetRoutes) {
-
+/**
+ * 1ルート分のプリレンダ済み HTML を出力する
+ *
+ * @param {any} route
+ * @param {string} outFile
+ * @param {boolean} isNotFound
+ */
+function writePrerenderedRoute(route, outFile, isNotFound) {
     const pageFile = path.resolve(rootDir, String(route.file || "").replace(/^\/+/, ""));
     if (!fs.existsSync(pageFile)) {
         console.warn(`Skip ${route.path}: file not found (${route.file})`);
-        continue;
+        return;
     }
 
     const pageHtml = fs.readFileSync(pageFile, "utf-8");
-    const pageTitle = resolveLocalizedText(route.title, defaultLocale);
+    const pageTitle = resolveLocalizedText(route.title, defaultLocale) || (isNotFound ? "404 Not Found" : null);
     const fullTitle = appName && pageTitle ? `${pageTitle} - ${appName}` : pageTitle || appName || "Lunanthus";
     const description = resolveLocalizedText(route.description, defaultLocale);
-    const canonicalHref = route.canonical
-        ? new URL(route.canonical.replace(/^\/+/, ""), baseUrl).href
-        : new URL(route.path.replace(/^\/+/, ""), baseUrl).href;
+    const canonicalHref = isNotFound
+        ? null
+        : route.canonical
+            ? new URL(route.canonical.replace(/^\/+/, ""), baseUrl).href
+            : new URL(route.path.replace(/^\/+/, ""), baseUrl).href;
     const ogImageHref = route.ogImage ? new URL(route.ogImage.replace(/^\/+/, ""), baseUrl).href : null;
 
     const headTags = [
         `<meta property="og:type" content="website">`,
-        `<meta property="og:title" content="${escapeHtml(fullTitle)}">`,
-        `<meta property="og:url" content="${escapeHtml(canonicalHref)}">`,
-        `<link rel="canonical" href="${escapeHtml(canonicalHref)}">`
+        `<meta property="og:title" content="${escapeHtml(fullTitle)}">`
     ];
 
+    if (canonicalHref) {
+        headTags.push(`<meta property="og:url" content="${escapeHtml(canonicalHref)}">`);
+        headTags.push(`<link rel="canonical" href="${escapeHtml(canonicalHref)}">`);
+    }
     if (description) {
         headTags.push(`<meta name="description" content="${escapeHtml(description)}">`);
         headTags.push(`<meta property="og:description" content="${escapeHtml(description)}">`);
@@ -130,10 +138,10 @@ for (const route of targetRoutes) {
     if (ogImageHref) {
         headTags.push(`<meta property="og:image" content="${escapeHtml(ogImageHref)}">`);
     }
-    if (route.noindex) {
+    if (isNotFound || route.noindex) {
         headTags.push(`<meta name="robots" content="noindex">`);
     }
-    if (route.alternates && typeof route.alternates === "object") {
+    if (!isNotFound && route.alternates && typeof route.alternates === "object") {
         for (const [hreflang, altPath] of Object.entries(route.alternates)) {
             if (typeof altPath === "string" && altPath) {
                 const altHref = new URL(altPath.replace(/^\/+/, ""), baseUrl).href;
@@ -164,10 +172,19 @@ for (const route of targetRoutes) {
         html = html.replace(/<\/body>/i, `    ${scriptTag}\n</body>`);
     }
 
-    const outFile = resolveOutputFile(route.path);
     fs.mkdirSync(path.dirname(outFile), { recursive: true });
     fs.writeFileSync(outFile, html, "utf-8");
     renderedCount += 1;
+}
+
+const targetRoutes = expandRoutes(routes, (route) => route.prerender !== false);
+for (const route of targetRoutes) {
+    writePrerenderedRoute(route, resolveOutputFile(route.path), false);
+}
+
+const notFoundRoute = routes.find((route) => route && route.path === "*" && route.prerender !== false && route.file);
+if (notFoundRoute) {
+    writePrerenderedRoute(notFoundRoute, path.join(outDir, "404.html"), true);
 }
 
 console.log(`Prerendered ${renderedCount} pages into ${outDir}`);

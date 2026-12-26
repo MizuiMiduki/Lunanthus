@@ -110,6 +110,9 @@ if (!fs.existsSync(routesPath)) {
             }
             seen.add(route.path);
 
+            if (typeof route.redirect === "string" && route.redirect) {
+                continue;
+            }
             if (typeof route.file !== "string" || !fs.existsSync(path.join(rootDir, route.file.replace(/^\/+/, "")))) {
                 fail(`HTML ファイルが見つかりません (${route.path}): ${route.file}`);
             }
