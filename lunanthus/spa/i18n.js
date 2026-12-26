@@ -205,12 +205,13 @@ export function t(key, paramsOrFallback) {
  *
  * @param {ParentNode} [root]
  */
-export function applyTranslations(root = document) {
-    if (typeof document === "undefined" || Object.keys(dictionaries).length === 0) {
+export function applyTranslations(root) {
+    const targetRoot = root ?? (typeof document !== "undefined" ? document : null);
+    if (!targetRoot || Object.keys(dictionaries).length === 0) {
         return;
     }
 
-    root.querySelectorAll("[data-i18n]").forEach((el) => {
+    targetRoot.querySelectorAll("[data-i18n]").forEach((el) => {
         const key = el.getAttribute("data-i18n");
         if (!key) {
             return;
@@ -218,7 +219,7 @@ export function applyTranslations(root = document) {
         el.textContent = t(key, el.textContent ?? "");
     });
 
-    root.querySelectorAll("[data-i18n-attr]").forEach((el) => {
+    targetRoot.querySelectorAll("[data-i18n-attr]").forEach((el) => {
         const spec = el.getAttribute("data-i18n-attr");
         if (!spec) {
             return;

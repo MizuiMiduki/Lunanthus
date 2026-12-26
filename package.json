@@ -7,12 +7,14 @@
     "typescript": "^5.9.3"
   },
   "scripts": {
+    "test": "node --test tests/*.test.mjs",
     "type-check": "tsc --noEmit",
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "node lunanthus/spa/dev-server.mjs",
+    "build": "node lunanthus/spa/prerender.mjs",
     "sitemap": "node lunanthus/spa/generate-sitemap.mjs",
     "prerender": "node lunanthus/spa/prerender.mjs",
     "llms": "node lunanthus/spa/generate-llms.mjs",
-    "indexnow": "node lunanthus/spa/indexnow.mjs"
+    "indexnow": "node lunanthus/spa/indexnow.mjs",
+    "new-page": "node lunanthus/spa/new-page.mjs"
   }
 }
