@@ -15,7 +15,7 @@
  * }} LunanthusRoute
  */
 
-const LUNANTHUS_VERSION = "1.6.2";
+const LUNANTHUS_VERSION = "1.7.0";
 
 /** @type {HTMLScriptElement | null} */
 const currentScriptEl =
