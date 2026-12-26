@@ -15,6 +15,7 @@
     "prerender": "node lunanthus/spa/prerender.mjs",
     "llms": "node lunanthus/spa/generate-llms.mjs",
     "indexnow": "node lunanthus/spa/indexnow.mjs",
-    "new-page": "node lunanthus/spa/new-page.mjs"
+    "new-page": "node lunanthus/spa/new-page.mjs",
+    "version:bump": "node lunanthus/spa/bump-version.mjs"
   }
 }
