@@ -7,6 +7,7 @@
     "typescript": "^5.9.3"
   },
   "scripts": {
+    "test": "node --test tests/*.test.mjs",
     "type-check": "tsc --noEmit",
     "dev": "node lunanthus/spa/dev-server.mjs",
     "build": "node lunanthus/spa/prerender.mjs",
