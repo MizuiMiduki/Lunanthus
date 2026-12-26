@@ -13,6 +13,7 @@
     "sitemap": "node lunanthus/spa/generate-sitemap.mjs",
     "prerender": "node lunanthus/spa/prerender.mjs",
     "llms": "node lunanthus/spa/generate-llms.mjs",
-    "indexnow": "node lunanthus/spa/indexnow.mjs"
+    "indexnow": "node lunanthus/spa/indexnow.mjs",
+    "new-page": "node lunanthus/spa/new-page.mjs"
   }
 }
