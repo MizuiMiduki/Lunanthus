@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { expandRoutes } from "./route-utils.mjs";
 
 const rawBaseUrl = process.argv[2] || process.env.SITE_URL || "";
 
@@ -57,16 +58,10 @@ if (fs.existsSync(manifestPath)) {
 const routesModule = await import(pathToFileURL(path.resolve(rootDir, "lunanthus/routes.js")).href);
 const routes = Array.isArray(routesModule.default) ? routesModule.default : [];
 
-const pageLines = routes
-    .filter(
-        (route) =>
-            route &&
-            typeof route.path === "string" &&
-            route.path !== "*" &&
-            route.noindex !== true &&
-            route.llms !== false
-    )
-    .map((route) => {
+const pageLines = expandRoutes(
+    routes,
+    (route) => route.noindex !== true && route.llms !== false
+).map((route) => {
         const normalizedPath = route.path.replace(/^\/+/, "");
         const url = new URL(normalizedPath, baseUrl).href;
         const title = resolveLocalizedText(route.title, defaultLocale) || (route.path === "/" ? "Home" : route.path);

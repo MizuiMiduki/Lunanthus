@@ -12,7 +12,7 @@ This repository is **Lunanthus**, a lightweight Vanilla JS + jQuery framework an
   - `robots.txt`, `llms.txt`: Crawler and LLM guidance files.
 - **Framework core files** (overwritten when running `bash lunanthus/about/lunanthus_update.sh`):
   - `lunanthus/router.js`
-  - `lunanthus/spa/` (`spa.js`, `i18n.js`, `dev-server.mjs`, `new-page.mjs`, `bump-version.mjs`, `generate-sitemap.mjs`, `prerender.mjs`, `generate-llms.mjs`, `indexnow.mjs`)
+  - `lunanthus/spa/` (`spa.js`, `i18n.js`, `route-utils.mjs`, `dev-server.mjs`, `new-page.mjs`, `bump-version.mjs`, `doctor.mjs`, `generate-sitemap.mjs`, `prerender.mjs`, `generate-llms.mjs`, `indexnow.mjs`)
   - `lunanthus/pwa/sw.js`
   - `lunanthus/about/lunanthus_about.json`
   - Avoid modifying core files when building a site from this template unless intentionally customizing the framework.
@@ -38,7 +38,8 @@ Each route object supports:
 - `npm run llms -- https://example.com`: Generate `llms.txt` from `lunanthus/routes.js` and `manifest.json`.
 - `npm run prerender -- https://example.com`: Generate static prerendered HTML pages into `dist/`.
 - `npm run indexnow -- https://example.com <KEY> [--write-key] [--dry-run]`: Optionally submit route URLs to IndexNow.
-- `npm run version:bump -- 1.8.0`: Bump framework version across `router.js`, `index.html`, `manifest.json`, and `lunanthus_about.json`.
+- `npm run doctor`: Validate `index.html`, `routes.js`, `manifest.json`, and project health.
+- `npm run version:bump -- 1.9.0`: Bump framework version across `router.js`, `index.html`, `manifest.json`, and `lunanthus_about.json`.
 
 ## Conventions & CI Rules
 
