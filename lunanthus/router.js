@@ -31,6 +31,8 @@ const enableI18n = currentScriptEl?.dataset.i18n !== "false";
 const enableFocusManagement = currentScriptEl?.dataset.focus !== "false";
 const enableAriaCurrent = currentScriptEl?.dataset.ariaCurrent !== "false";
 const enableViewTransition = currentScriptEl?.dataset.viewTransition !== "false";
+const enablePrefetch = currentScriptEl?.dataset.prefetch !== "false";
+const enableScrollRestore = currentScriptEl?.dataset.scrollRestore !== "false";
 
 /** @type {Record<string, string>} */
 let currentRouteParams = {};
@@ -125,9 +127,27 @@ $(async function () {
     let cachedManifestInfo = null;
     /** @type {Map<string, string>} */
     const includeCache = new Map();
+    /** @type {Map<string, Promise<string>>} */
+    const prefetchCache = new Map();
+    /** @type {Map<number, { x: number; y: number }>} */
+    const scrollPositions = new Map();
     let currentRenderId = 0;
     let hasNavigatedOnce = false;
     let lastRenderedPath = "";
+    let nextHistoryKey = 1;
+    let currentHistoryKey = 0;
+
+    if (history.state && typeof history.state.__lunanthusKey === "number") {
+        currentHistoryKey = history.state.__lunanthusKey;
+        nextHistoryKey = currentHistoryKey + 1;
+    } else {
+        currentHistoryKey = nextHistoryKey++;
+        history.replaceState(
+            { ...(history.state && typeof history.state === "object" ? history.state : {}), __lunanthusKey: currentHistoryKey },
+            document.title,
+            location.href
+        );
+    }
     const defaultDescription =
         typeof document !== "undefined"
             ? document.head.querySelector('meta[name="description"]')?.getAttribute("content") ?? null
@@ -621,110 +641,189 @@ $(async function () {
         );
     };
 
-    const renderPage = async () => {
+    /**
+     * #app の aria-busy 属性を更新する
+     *
+     * @param {boolean} busy
+     */
+    const setAppBusy = (busy) => {
+        if (!$app[0]) {
+            return;
+        }
+        if (busy) {
+            $app[0].setAttribute("aria-busy", "true");
+        } else {
+            $app[0].removeAttribute("aria-busy");
+        }
+    };
+
+    /**
+     * 現在のスクロール位置を履歴キーに紐づけて保存する
+     */
+    const saveCurrentScrollPosition = () => {
+        if (!enableScrollRestore || !currentHistoryKey) {
+            return;
+        }
+        scrollPositions.set(currentHistoryKey, { x: window.scrollX, y: window.scrollY });
+    };
+
+    /**
+     * ルート HTML を先読みキャッシュへ登録する
+     *
+     * @param {string} filePath
+     */
+    const prefetchRouteHtml = (filePath) => {
+        if (!enablePrefetch || !filePath || prefetchCache.has(filePath)) {
+            return;
+        }
+        const promise = fetch(filePath, { cache: "no-cache" }).then((res) => {
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+            }
+            return res.text();
+        });
+        promise.catch(() => {
+            prefetchCache.delete(filePath);
+        });
+        prefetchCache.set(filePath, promise);
+    };
+
+    /**
+     * プリフェッチ済みがあればそれを使い、なければ取得する
+     *
+     * @param {string} filePath
+     * @returns {Promise<string>}
+     */
+    const fetchRouteHtml = (filePath) => {
+        const cached = prefetchCache.get(filePath);
+        if (cached) {
+            prefetchCache.delete(filePath);
+            return cached;
+        }
+        return fetch(filePath, { cache: "no-cache" }).then((res) => {
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+            }
+            return res.text();
+        });
+    };
+
+    /**
+     * @param {{ restoreScroll?: boolean }} [options]
+     */
+    const renderPage = async (options = {}) => {
         const renderId = ++currentRenderId;
         const path = normalizePath(location.pathname);
         const { matchedRoute, notFoundRoute, params } = resolveRoutes(path);
         const route = matchedRoute ?? notFoundRoute;
         const isNotFound = !matchedRoute;
+        const restoreScroll = Boolean(options.restoreScroll);
 
-        if (!route) {
-            const { name: appName } = await getManifestInfo();
+        setAppBusy(true);
+        try {
+            if (!route) {
+                const { name: appName } = await getManifestInfo();
+                if (renderId !== currentRenderId) {
+                    return;
+                }
+                currentRouteParams = {};
+                lastRenderedPath = path;
+                updatePageTitle("404 Not Found", appName);
+                if (enableSeo) {
+                    updateSeoTags(null, appName, true, getCurrentLocale());
+                }
+                await runWithViewTransition(() => {
+                    $app.html("<h1>404<br>Not Found</h1>");
+                });
+                await loadIncludeFragments(document);
+                updateActiveLinks(path);
+                scrollToTargetOrTop(location.hash);
+                moveFocusToApp();
+                window.dispatchEvent(
+                    new CustomEvent("lunanthus:navigated", {
+                        detail: { path, route: null, isNotFound: true, params: {} }
+                    })
+                );
+                return;
+            }
+
+            /** @type {[{ name: string; version: string }, string]} */
+            let loaded;
+            try {
+                loaded = await Promise.all([
+                    getManifestInfo(),
+                    fetchRouteHtml(route.file)
+                ]);
+            } catch (error) {
+                if (renderId !== currentRenderId) {
+                    return;
+                }
+                renderHtmlIntoApp(
+                    '<h1>ページの読み込みに失敗しました</h1><p>時間をおいて再度お試しください。</p><a href="/">ホームへ戻る</a>'
+                );
+                updateActiveLinks(path);
+                moveFocusToApp();
+                window.dispatchEvent(
+                    new CustomEvent("lunanthus:error", {
+                        detail: { path, route, error }
+                    })
+                );
+                return;
+            }
+
+            const [manifestInfo, html] = loaded;
+
             if (renderId !== currentRenderId) {
                 return;
             }
-            currentRouteParams = {};
+
+            currentRouteParams = params;
             lastRenderedPath = path;
-            updatePageTitle("404 Not Found", appName);
-            if (enableSeo) {
-                updateSeoTags(null, appName, true, getCurrentLocale());
+            const locale = getCurrentLocale();
+            const resolvedTitle = resolveLocalizedText(route.title, locale);
+            updatePageTitle(resolvedTitle, manifestInfo.name);
+            if (enableSeo && route.seo !== false) {
+                updateSeoTags(route, manifestInfo.name, isNotFound, locale);
             }
+
             await runWithViewTransition(() => {
-                $app.html("<h1>404<br>Not Found</h1>");
+                renderHtmlIntoApp(html);
             });
+
             await loadIncludeFragments(document);
+            if (renderId !== currentRenderId) {
+                return;
+            }
+
+            if (enableI18n && document.querySelector("[data-i18n], [data-i18n-attr]")) {
+                const loadedI18n = await getI18nModule();
+                if (renderId !== currentRenderId) {
+                    return;
+                }
+                loadedI18n?.applyTranslations(document);
+            }
+            updatePageScript(route.script, manifestInfo.version);
+            updatePageStyle(route.style, manifestInfo.version);
             updateActiveLinks(path);
-            scrollToTargetOrTop(location.hash);
+
+            const savedScroll = restoreScroll ? scrollPositions.get(currentHistoryKey) : undefined;
+            if (savedScroll) {
+                window.scrollTo(savedScroll.x, savedScroll.y);
+            } else {
+                scrollToTargetOrTop(location.hash);
+            }
             moveFocusToApp();
+
             window.dispatchEvent(
                 new CustomEvent("lunanthus:navigated", {
-                    detail: { path, route: null, isNotFound: true, params: {} }
+                    detail: { path, route, isNotFound, params: { ...params } }
                 })
             );
-            return;
-        }
-
-        /** @type {[{ name: string; version: string }, string]} */
-        let loaded;
-        try {
-            loaded = await Promise.all([
-                getManifestInfo(),
-                fetch(route.file, { cache: "no-cache" }).then((res) => {
-                    if (!res.ok) {
-                        throw new Error(`HTTP ${res.status}`);
-                    }
-                    return res.text();
-                })
-            ]);
-        } catch (error) {
-            if (renderId !== currentRenderId) {
-                return;
+        } finally {
+            if (renderId === currentRenderId) {
+                setAppBusy(false);
             }
-            renderHtmlIntoApp(
-                '<h1>ページの読み込みに失敗しました</h1><p>時間をおいて再度お試しください。</p><a href="/">ホームへ戻る</a>'
-            );
-            updateActiveLinks(path);
-            moveFocusToApp();
-            window.dispatchEvent(
-                new CustomEvent("lunanthus:error", {
-                    detail: { path, route, error }
-                })
-            );
-            return;
         }
-
-        const [manifestInfo, html] = loaded;
-
-        if (renderId !== currentRenderId) {
-            return;
-        }
-
-        currentRouteParams = params;
-        lastRenderedPath = path;
-        const locale = getCurrentLocale();
-        const resolvedTitle = resolveLocalizedText(route.title, locale);
-        updatePageTitle(resolvedTitle, manifestInfo.name);
-        if (enableSeo && route.seo !== false) {
-            updateSeoTags(route, manifestInfo.name, isNotFound, locale);
-        }
-
-        await runWithViewTransition(() => {
-            renderHtmlIntoApp(html);
-        });
-
-        await loadIncludeFragments(document);
-        if (renderId !== currentRenderId) {
-            return;
-        }
-
-        if (enableI18n && document.querySelector("[data-i18n], [data-i18n-attr]")) {
-            const loadedI18n = await getI18nModule();
-            if (renderId !== currentRenderId) {
-                return;
-            }
-            loadedI18n?.applyTranslations(document);
-        }
-        updatePageScript(route.script, manifestInfo.version);
-        updatePageStyle(route.style, manifestInfo.version);
-        updateActiveLinks(path);
-        scrollToTargetOrTop(location.hash);
-        moveFocusToApp();
-
-        window.dispatchEvent(
-            new CustomEvent("lunanthus:navigated", {
-                detail: { path, route, isNotFound, params: { ...params } }
-            })
-        );
     };
 
     // ロケール変更時に現在のルートタイトルと SEO タグを再反映
@@ -743,14 +842,44 @@ $(async function () {
         }
     });
 
-    // popstate（ブラウザの戻る・進む）で再描画または同一パス内ハッシュ移動
+    // popstate（ブラウザの戻る・進む）でスクロール復元付き再描画または同一パス内ハッシュ移動
     $(window).on("popstate", () => {
+        if (history.state && typeof history.state.__lunanthusKey === "number") {
+            currentHistoryKey = history.state.__lunanthusKey;
+        }
         if (normalizePath(location.pathname) === lastRenderedPath && location.hash) {
             scrollToTargetOrTop(location.hash);
             return;
         }
-        renderPage();
+        renderPage({ restoreScroll: enableScrollRestore });
     });
+
+    // ホバー・タッチ時に遷移先 HTML をプリフェッチ
+    if (enablePrefetch) {
+        /**
+         * @param {Event} event
+         */
+        const handlePrefetchEvent = (event) => {
+            const target = event.target;
+            if (!(target instanceof Element)) {
+                return;
+            }
+            const anchor = target.closest("a[href]");
+            if (!(anchor instanceof HTMLAnchorElement)) {
+                return;
+            }
+            if (anchor.origin !== location.origin) {
+                return;
+            }
+            const { matchedRoute } = resolveRoutes(anchor.pathname);
+            if (matchedRoute && normalizePath(anchor.pathname) !== normalizePath(location.pathname)) {
+                prefetchRouteHtml(matchedRoute.file);
+            }
+        };
+
+        document.addEventListener("mouseover", handlePrefetchEvent, { passive: true });
+        document.addEventListener("touchstart", handlePrefetchEvent, { passive: true });
+    }
 
     // 内部リンクのクリックをインターセプト（SPA風ナビゲーション + 同一ページ内アンカー対応）
     $("body").on("click", "a", function (event) {
@@ -766,14 +895,26 @@ $(async function () {
 
             if (targetPath === normalizePath(location.pathname) && targetUrl.hash) {
                 event.preventDefault();
-                history.pushState(null, "", `${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`);
+                saveCurrentScrollPosition();
+                currentHistoryKey = nextHistoryKey++;
+                history.pushState(
+                    { __lunanthusKey: currentHistoryKey },
+                    "",
+                    `${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`
+                );
                 scrollToTargetOrTop(targetUrl.hash);
                 return;
             }
 
             if (resolveRoutes(targetUrl.pathname).matchedRoute) {
                 event.preventDefault();
-                history.pushState(null, "", `${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`);
+                saveCurrentScrollPosition();
+                currentHistoryKey = nextHistoryKey++;
+                history.pushState(
+                    { __lunanthusKey: currentHistoryKey },
+                    "",
+                    `${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`
+                );
                 renderPage();
             }
         }
