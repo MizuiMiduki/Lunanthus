@@ -114,7 +114,28 @@ test("CLI scripts: sitemap / llms / prerender / indexnow が正常に実行で�
         assert.equal(bumpedAbout.version, "9.9.9");
         assert.ok(fs.readFileSync(path.join(tmpDir, "lunanthus/router.js"), "utf-8").includes('LUNANTHUS_VERSION = "9.9.9"'));
         assert.ok(fs.readFileSync(path.join(tmpDir, "index.html"), "utf-8").includes('content="Lunanthus 9.9.9"'));
+
+        const doctorOut = execFileSync(process.execPath, ["lunanthus/spa/doctor.mjs"], {
+            cwd: tmpDir,
+            encoding: "utf-8"
+        });
+        assert.ok(doctorOut.includes("0 errors"));
     } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+});
+
+test("route-utils.mjs: 動的ルート(:param)の paths 展開が動作する", async () => {
+    const { expandRoutes } = await import(pathToFileURL(path.join(rootDir, "lunanthus/spa/route-utils.mjs")).href);
+    const expanded = expandRoutes([
+        { path: "/", file: "/pages/html/home/home.html" },
+        { path: "/posts/:id", file: "/pages/html/post.html", paths: ["/posts/1", "/posts/2"] },
+        { path: "/users/:id", file: "/pages/html/user.html" },
+        { path: "*", file: "/pages/html/404.html" }
+    ]);
+
+    assert.deepEqual(
+        expanded.map((r) => r.path),
+        ["/", "/posts/1", "/posts/2"]
+    );
 });
