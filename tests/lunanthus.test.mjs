@@ -80,6 +80,11 @@ test("CLI scripts: sitemap / llms / prerender / indexnow が正常に実行で�
         assert.ok(sitemap.includes("<loc>https://example.com/</loc>"));
         assert.ok(sitemap.includes("<loc>https://example.com/about</loc>"));
 
+        execFileSync(process.execPath, ["lunanthus/spa/generate-rss.mjs", siteUrl], { cwd: tmpDir });
+        const rss = fs.readFileSync(path.join(tmpDir, "rss.xml"), "utf-8");
+        assert.ok(rss.includes('<rss version="2.0">'));
+        assert.ok(rss.includes("<link>https://example.com/about</link>"));
+
         execFileSync(process.execPath, ["lunanthus/spa/generate-llms.mjs", siteUrl], { cwd: tmpDir });
         const llms = fs.readFileSync(path.join(tmpDir, "llms.txt"), "utf-8");
         assert.ok(llms.includes("https://example.com/"));
