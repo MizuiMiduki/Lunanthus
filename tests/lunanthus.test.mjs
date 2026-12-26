@@ -167,3 +167,35 @@ test("prerender.mjs: カスタム404(*)ルートがある場合に404.htmlを生
         fs.rmSync(tmpDir, { recursive: true, force: true });
     }
 });
+
+test("router-core.mjs: パス正規化・動的ルート解決・多言語テキスト解決が動作する", async () => {
+    const core = await import(pathToFileURL(path.join(rootDir, "lunanthus/spa/router-core.mjs")).href);
+
+    assert.equal(core.normalizePath("/"), "/");
+    assert.equal(core.normalizePath("/about/"), "/about");
+    assert.equal(core.normalizePath("/docs/guide///"), "/docs/guide");
+
+    const sampleRoutes = [
+        { path: "/", title: "Home" },
+        { path: "/posts/:id", title: "Post" },
+        { path: "/posts/featured", title: "Featured" },
+        { path: "*", title: "404" }
+    ];
+
+    const exact = core.resolveRoutes(sampleRoutes, "/posts/featured/");
+    assert.equal(exact.matchedRoute?.title, "Featured");
+    assert.deepEqual(exact.params, {});
+
+    const dynamic = core.resolveRoutes(sampleRoutes, "/posts/hello%20world/");
+    assert.equal(dynamic.matchedRoute?.title, "Post");
+    assert.deepEqual(dynamic.params, { id: "hello world" });
+
+    const notFound = core.resolveRoutes(sampleRoutes, "/unknown");
+    assert.equal(notFound.matchedRoute, undefined);
+    assert.equal(notFound.notFoundRoute?.title, "404");
+
+    assert.equal(core.resolveLocalizedText({ ja: "概要", en: "About" }, "en-US"), "About");
+    assert.equal(core.resolveLocalizedText({ ja: "概要" }, "fr"), "概要");
+    assert.equal(core.appendVersionQuery("/a.js", "1.11.0"), "/a.js?v=1.11.0");
+    assert.equal(core.appendVersionQuery("/a.js?foo=1", "1.11.0"), "/a.js?foo=1&v=1.11.0");
+});
