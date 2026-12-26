@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.0
+
+- `lunanthus/spa/router-core.mjs`: パス正規化・動的ルート解決・多言語テキスト解決などの純粋ロジックを分離し単体テストを追加
+- `lunanthus/router.js`: ルーター本体を jQuery 非依存化（ページ側での jQuery 利用互換は維持）し、外部 `target="_blank"` リンクへの `rel="noopener noreferrer"` 自動補完を追加
+- `lunanthus/spa/generate-rss.mjs`: RSS 2.0 フィード生成スクリプト（`npm run rss`）を追加
+
 ## 1.10.0
 
 - `lunanthus/spa/spa.js`: `getParams()`, `getQueryParams()`, `setQueryParams()`, `onNavigated()`, `onLocaleChanged()` を追加

@@ -12,6 +12,7 @@
     "dev": "node lunanthus/spa/dev-server.mjs",
     "build": "node lunanthus/spa/prerender.mjs",
     "sitemap": "node lunanthus/spa/generate-sitemap.mjs",
+    "rss": "node lunanthus/spa/generate-rss.mjs",
     "prerender": "node lunanthus/spa/prerender.mjs",
     "llms": "node lunanthus/spa/generate-llms.mjs",
     "indexnow": "node lunanthus/spa/indexnow.mjs",
