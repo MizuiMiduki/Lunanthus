@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.0
+
+- ライセンスを MIT License から Mozilla Public License 2.0（MPL-2.0）へ変更
+
 ## 1.11.0
 
 - `lunanthus/spa/router-core.mjs`: パス正規化・動的ルート解決・多言語テキスト解決などの純粋ロジックを分離し単体テストを追加
