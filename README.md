@@ -46,5 +46,8 @@ bash lunanthus/about/lunanthus_update.sh           # 本体をアップデート
 
 ## ライセンス
 
-MIT License — 詳細は [LICENSE](/LICENSE) をご確認ください。
+Mozilla Public License 2.0（MPL-2.0）— 詳細は [LICENSE](/LICENSE) をご確認ください。
+
+- フレームワーク本体（`lunanthus/` のコアファイル）を改変・配布する場合は、その改変したファイルのソースコードを MPL-2.0 の下で公開する必要があります。
+- テンプレートを利用してご自身で新規作成したページ（`pages/` 配下）や独自のバックエンドコード等については公開義務はなく、非公開・商用利用・別ライセンスのまま利用できます。
 
